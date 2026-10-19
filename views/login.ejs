@@ -1,0 +1,25 @@
+<%- include('partials/head') %>
+
+<div class="auth-screen">
+  <form class="auth-card" method="POST" action="/login">
+    <div class="auth-card__logo">◆</div>
+    <h1>آزمون‌یار</h1>
+    <p class="auth-card__subtitle">سامانه هوشمند تولید و برگزاری آزمون از روی منابع آموزشی</p>
+
+    <% if (error) { %>
+      <div class="alert alert--error"><%= error %></div>
+    <% } %>
+
+    <label>
+      نام کاربری
+      <input type="text" name="username" required autofocus />
+    </label>
+    <label>
+      رمز عبور
+      <input type="password" name="password" required />
+    </label>
+    <button type="submit" class="btn btn--primary btn--block">ورود</button>
+  </form>
+</div>
+
+<%- include('partials/foot') %>

@@ -1,0 +1,19 @@
+{
+  "name": "azmoonyar",
+  "version": "0.1.0",
+  "description": "سامانه هوشمند تولید و برگزاری آزمون از روی منابع آموزشی - پروژه پایان‌نامه کاردانی",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "db:migrate": "node db/migrate.js",
+    "db:seed": "node db/seed.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "express-session": "^1.18.0",
+    "ejs": "^3.1.10",
+    "mysql2": "^3.11.0",
+    "dotenv": "^16.4.5"
+  }
+}

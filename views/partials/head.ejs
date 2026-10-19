@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<%
+  const title = typeof pageTitle !== "undefined" ? pageTitle : "آزمون‌یار";
+%>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title><%= title %> · آزمون‌یار</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <% if (typeof currentUser !== "undefined" && currentUser) { %>
+  <header class="topbar">
+    <div class="topbar__brand">
+      <span class="topbar__logo">◆</span>
+      <a href="/">آزمون‌یار</a>
+    </div>
+    <nav class="topbar__nav">
+      <% if (currentUser.role === "admin") { %>
+        <a href="/admin">داشبورد ادمین</a>
+      <% } else if (currentUser.role === "teacher") { %>
+        <a href="/teacher">داشبورد استاد</a>
+      <% } else { %>
+        <a href="/student">داشبورد دانشجو</a>
+      <% } %>
+    </nav>
+    <div class="topbar__user">
+      <span><%= currentUser.fullName || currentUser.username %></span>
+      <span class="role-badge role-badge--<%= currentUser.role %>">
+        <%= currentUser.role === "admin" ? "ادمین" : currentUser.role === "teacher" ? "استاد" : "دانشجو" %>
+      </span>
+      <form action="/logout" method="POST">
+        <button type="submit" class="btn btn--ghost">خروج</button>
+      </form>
+    </div>
+  </header>
+  <% } %>
+  <main class="page">

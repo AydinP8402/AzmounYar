@@ -1,0 +1,28 @@
+<%- include('../partials/head') %>
+
+<h1 class="page-title">داشبورد ادمین</h1>
+<p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
+
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-card__value"><%= counts.admin %></div>
+    <div class="stat-card__label">ادمین</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= counts.teacher %></div>
+    <div class="stat-card__label">استاد</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= counts.student %></div>
+    <div class="stat-card__label">دانشجو</div>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel__header"><h2>فازهای بعدی</h2></div>
+  <p class="empty-state">
+    مدیریت کاربران (ساخت/حذف/تغییر نقش) توی فاز بعدی اضافه میشه.
+  </p>
+</section>
+
+<%- include('../partials/foot') %>

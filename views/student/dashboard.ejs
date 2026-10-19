@@ -1,0 +1,18 @@
+<%- include('../partials/head') %>
+
+<h1 class="page-title">داشبورد دانشجو</h1>
+<p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
+
+<section class="panel">
+  <div class="panel__header"><h2>آزمون‌های در دسترس</h2></div>
+  <p class="empty-state">
+    وقتی ماژول آزمون‌گیری ساخته بشه، آزمون‌های فعال اینجا نشون داده میشن.
+  </p>
+</section>
+
+<section class="panel">
+  <div class="panel__header"><h2>کارنامه من</h2></div>
+  <p class="empty-state">نمرات و تحلیل عملکردت بعداً اینجا نمایش داده میشه.</p>
+</section>
+
+<%- include('../partials/foot') %>

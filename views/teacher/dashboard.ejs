@@ -1,0 +1,18 @@
+<%- include('../partials/head') %>
+
+<h1 class="page-title">داشبورد استاد</h1>
+<p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
+
+<section class="panel">
+  <div class="panel__header"><h2>منابع آموزشی من</h2></div>
+  <p class="empty-state">
+    توی فاز بعدی، اینجا می‌تونی جزوه/کتاب آپلود کنی و بعداً سؤال ازش بسازی.
+  </p>
+</section>
+
+<section class="panel">
+  <div class="panel__header"><h2>بانک سؤالات من</h2></div>
+  <p class="empty-state">سؤالات تأییدشده‌ی تو بعداً اینجا نمایش داده میشن.</p>
+</section>
+
+<%- include('../partials/foot') %>
