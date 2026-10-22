@@ -1,0 +1,65 @@
+<%- include('../../partials/head') %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">منابع آموزشی</h1>
+    <p class="page-subtitle">جزوه‌ها و کتاب‌هایی که آپلود کرده‌ای</p>
+  </div>
+  <a href="/teacher/sources/new" class="btn btn--primary">+ آپلود منبع جدید</a>
+</div>
+
+<% if (sources.length === 0) { %>
+  <section class="panel">
+    <p class="empty-state">هنوز منبعی آپلود نکرده‌ای.</p>
+  </section>
+<% } else { %>
+  <section class="panel panel--table">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>عنوان</th>
+          <th>درس</th>
+          <th>نوع</th>
+          <th>حجم</th>
+          <th>صفحه</th>
+          <th>وضعیت</th>
+          <th>تاریخ آپلود</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% sources.forEach(function (s) { %>
+          <tr>
+            <td><a href="/teacher/sources/<%= s.id %>"><%= s.title %></a></td>
+            <td><%= s.course_name || "—" %></td>
+            <td><%= s.file_type.toUpperCase() %></td>
+            <td><%= formatBytes(s.file_size) %></td>
+            <td><%= s.page_count ? faNum(s.page_count) : "—" %></td>
+            <td>
+              <span class="badge badge--<%= s.status %>" <% if (s.error_message) { %>title="<%= s.error_message %>"<% } %>>
+                <%= statusLabel(s.status) %>
+              </span>
+            </td>
+            <td><%= formatDateTime(s.created_at) %></td>
+            <td class="table-actions">
+              <a href="/teacher/sources/<%= s.id %>" class="btn btn--ghost btn--sm">مشاهده</a>
+              <form method="POST" action="/teacher/sources/<%= s.id %>/delete"
+                    onsubmit="return confirm('این منبع و متن استخراج‌شده‌اش حذف شود؟');">
+                <button type="submit" class="btn btn--danger btn--sm">حذف</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+<% } %>
+
+<% if (hasProcessing) { %>
+<script>
+  // تا وقتی فایلی در حال پردازشه، هر چند ثانیه صفحه رو تازه می‌کنیم تا وضعیت جدید رو ببینی
+  setTimeout(function () { location.reload(); }, 4000);
+</script>
+<% } %>
+
+<%- include('../../partials/foot') %>

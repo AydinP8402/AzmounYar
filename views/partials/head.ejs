@@ -20,7 +20,8 @@
       <% if (currentUser.role === "admin") { %>
         <a href="/admin">داشبورد ادمین</a>
       <% } else if (currentUser.role === "teacher") { %>
-        <a href="/teacher">داشبورد استاد</a>
+        <a href="/teacher">داشبورد</a>
+        <a href="/teacher/sources">منابع آموزشی</a>
       <% } else { %>
         <a href="/student">داشبورد دانشجو</a>
       <% } %>
@@ -37,3 +38,6 @@
   </header>
   <% } %>
   <main class="page">
+  <% if (typeof flash !== "undefined" && flash) { %>
+    <div class="alert alert--<%= flash.type %>"><%= flash.text %></div>
+  <% } %>

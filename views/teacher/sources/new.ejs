@@ -1,0 +1,44 @@
+<%- include('../../partials/head') %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">آپلود منبع جدید</h1>
+    <p class="page-subtitle">فایل PDF یا TXT (حداکثر <%= typeof maxUploadMb !== "undefined" ? maxUploadMb : 25 %> مگابایت)</p>
+  </div>
+</div>
+
+<form class="form-card" method="POST" action="/teacher/sources" enctype="multipart/form-data">
+  <% if (error) { %>
+    <div class="alert alert--error"><%= error %></div>
+  <% } %>
+
+  <label>
+    عنوان منبع
+    <input type="text" name="title" maxlength="200"
+           placeholder="مثال: جزوه شبکه‌های کامپیوتری - فصل ۳"
+           value="<%= formData.title || '' %>" />
+    <small class="field-hint">اگه خالی بذاری، از اسم فایل استفاده میشه.</small>
+  </label>
+
+  <label>
+    نام درس (اختیاری)
+    <input type="text" name="course_name" maxlength="150"
+           placeholder="مثال: شبکه‌های کامپیوتری"
+           value="<%= formData.course_name || '' %>" />
+  </label>
+
+  <label>
+    فایل
+    <input type="file" name="file" accept=".pdf,.txt,application/pdf,text/plain" required />
+    <small class="field-hint">
+      اگه PDF اسکن‌شده (عکس) باشه، متن قابل استخراج نداره و وضعیتش «نیازمند OCR» میشه.
+    </small>
+  </label>
+
+  <div class="form-actions">
+    <a href="/teacher/sources" class="btn btn--ghost">انصراف</a>
+    <button type="submit" class="btn btn--primary">آپلود و پردازش</button>
+  </div>
+</form>
+
+<%- include('../../partials/foot') %>

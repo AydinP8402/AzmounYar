@@ -3,11 +3,35 @@
 <h1 class="page-title">داشبورد استاد</h1>
 <p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
 
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-card__value"><%= faNum(stats.total) %></div>
+    <div class="stat-card__label">کل منابع</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= faNum(stats.ready) %></div>
+    <div class="stat-card__label">آماده</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= faNum(stats.processing) %></div>
+    <div class="stat-card__label">در حال پردازش</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= faNum(stats.needs_ocr + stats.failed) %></div>
+    <div class="stat-card__label">نیازمند بررسی</div>
+  </div>
+</div>
+
 <section class="panel">
-  <div class="panel__header"><h2>منابع آموزشی من</h2></div>
-  <p class="empty-state">
-    توی فاز بعدی، اینجا می‌تونی جزوه/کتاب آپلود کنی و بعداً سؤال ازش بسازی.
-  </p>
+  <div class="panel__header">
+    <h2>منابع آموزشی من</h2>
+    <a href="/teacher/sources/new" class="btn btn--primary">+ آپلود منبع جدید</a>
+  </div>
+  <% if (stats.total === 0) { %>
+    <p class="empty-state">هنوز منبعی آپلود نکردی. جزوه یا کتاب PDF بده تا متنش استخراج بشه.</p>
+  <% } else { %>
+    <p class="empty-state"><a href="/teacher/sources">مشاهده همه منابع</a></p>
+  <% } %>
 </section>
 
 <section class="panel">

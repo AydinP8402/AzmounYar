@@ -118,3 +118,76 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .stat-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; text-align: center; }
 .stat-card__value { font-size: 1.8rem; color: var(--accent); font-weight: 700; }
 .stat-card__label { color: var(--text-dim); font-size: 0.85rem; margin-top: 4px; }
+
+/* =========================================================================
+   فاز ۲ - منابع آموزشی (لیست، فرم آپلود، نمایش متن استخراج‌شده)
+   ========================================================================= */
+
+.page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.page-header .page-subtitle { margin-bottom: 0; }
+.header-actions { display: flex; gap: 10px; }
+
+/* آلارم‌های بیشتر (قبلاً فقط error داشتیم) */
+.alert--success { background: rgba(52, 195, 143, 0.12); border: 1px solid var(--success); color: #8fe3c1; }
+.alert--warning { background: rgba(224, 166, 62, 0.12); border: 1px solid var(--warning); color: #f0cd8a; }
+.alert--info { background: rgba(124, 92, 255, 0.12); border: 1px solid var(--accent); color: #c3b6ff; }
+
+.btn--danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+.btn--sm { padding: 5px 12px; font-size: 0.8rem; }
+
+/* فرم‌ها */
+.form-card { background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; max-width: 560px; }
+.form-card label { display: block; margin-bottom: 18px; font-size: 0.9rem; color: var(--text-dim); }
+.form-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.field-hint { display: block; margin-top: 6px; font-size: 0.78rem; color: var(--text-dim); }
+input[type="file"] { padding: 9px; cursor: pointer; }
+
+/* جدول */
+.panel--table { padding: 8px 14px; overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.data-table th { text-align: right; color: var(--text-dim); font-weight: 500; font-size: 0.8rem; padding: 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.data-table td { padding: 12px 10px; border-bottom: 1px solid var(--border); }
+.data-table tr:last-child td { border-bottom: none; }
+.table-actions { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+
+/* نشان وضعیت */
+.badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 0.78rem; white-space: nowrap; }
+.badge--processing { background: rgba(124, 92, 255, 0.15); color: var(--accent); }
+.badge--ready { background: rgba(52, 195, 143, 0.15); color: var(--success); }
+.badge--needs_ocr { background: rgba(224, 166, 62, 0.15); color: var(--warning); }
+.badge--failed { background: rgba(229, 83, 75, 0.15); color: var(--danger); }
+
+/* مشخصات منبع */
+.meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 0; }
+.meta-grid dt { color: var(--text-dim); font-size: 0.78rem; margin-bottom: 2px; }
+.meta-grid dd { margin: 0; word-break: break-word; }
+.ltr-text { direction: ltr; text-align: right; unicode-bidi: plaintext; }
+
+/* نمایش متن استخراج‌شده. pre-wrap تا خط‌های جدید حفظ بشن ولی متن از کادر بیرون نزنه */
+.text-preview {
+  margin: 0;
+  padding: 18px;
+  max-height: 520px;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 2;
+  white-space: pre-wrap;
+  word-break: break-word;
+  direction: rtl;
+  unicode-bidi: plaintext;
+}
+
+.page-jump { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--text-dim); }
+.page-jump label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.page-jump input { width: 70px; margin: 0; padding: 5px 8px; }
+.pager { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+.pager__current { color: var(--text-dim); font-size: 0.85rem; }
+
+@media (max-width: 700px) {
+  .page-header { flex-direction: column; }
+  .topbar { flex-wrap: wrap; gap: 10px; }
+}

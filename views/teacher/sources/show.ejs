@@ -1,0 +1,82 @@
+<%- include('../../partials/head') %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title"><%= source.title %></h1>
+    <p class="page-subtitle"><%= source.course_name || "بدون نام درس" %></p>
+  </div>
+  <div class="header-actions">
+    <% if (source.status !== "processing") { %>
+      <form method="POST" action="/teacher/sources/<%= source.id %>/reprocess">
+        <button type="submit" class="btn btn--ghost">پردازش مجدد</button>
+      </form>
+    <% } %>
+    <form method="POST" action="/teacher/sources/<%= source.id %>/delete"
+          onsubmit="return confirm('این منبع و متن استخراج‌شده‌اش حذف شود؟');">
+      <button type="submit" class="btn btn--danger">حذف</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel">
+  <dl class="meta-grid">
+    <div><dt>وضعیت</dt><dd><span class="badge badge--<%= source.status %>"><%= statusLabel(source.status) %></span></dd></div>
+    <div><dt>فایل اصلی</dt><dd class="ltr-text"><%= source.original_filename %></dd></div>
+    <div><dt>نوع / حجم</dt><dd><%= source.file_type.toUpperCase() %> · <%= formatBytes(source.file_size) %></dd></div>
+    <div><dt>تعداد صفحه</dt><dd><%= source.page_count ? faNum(source.page_count) : "—" %></dd></div>
+    <div><dt>تعداد کاراکتر</dt><dd><%= source.char_count ? faNum(source.char_count) : "—" %></dd></div>
+    <div><dt>تاریخ آپلود</dt><dd><%= formatDateTime(source.created_at) %></dd></div>
+  </dl>
+</section>
+
+<% if (source.status === "processing") { %>
+  <div class="alert alert--info">فایل در حال پردازش است؛ این صفحه خودکار تازه می‌شود...</div>
+  <script>setTimeout(function () { location.reload(); }, 3000);</script>
+
+<% } else if (source.status === "failed") { %>
+  <div class="alert alert--error">
+    پردازش این فایل ناموفق بود: <%= source.error_message || "علت نامشخص" %>
+  </div>
+
+<% } else { %>
+
+  <% if (source.status === "needs_ocr") { %>
+    <div class="alert alert--warning">
+      این فایل احتمالاً اسکن‌شده است و تقریباً متنی از آن استخراج نشد. تشخیص متن از روی تصویر (OCR) در مرحله بعدی پروژه اضافه می‌شود.
+    </div>
+  <% } %>
+
+  <section class="panel">
+    <div class="panel__header">
+      <h2>متن استخراج‌شده</h2>
+      <form method="GET" class="page-jump">
+        <label>صفحه
+          <input type="number" name="page" min="1" max="<%= source.page_count %>" value="<%= pageNo %>" />
+        </label>
+        <span>از <%= faNum(source.page_count) %></span>
+        <button type="submit" class="btn btn--ghost btn--sm">برو</button>
+      </form>
+    </div>
+
+    <% if (pageText) { %>
+      <pre class="text-preview"><%= pageText %></pre>
+    <% } else { %>
+      <p class="empty-state">این صفحه متنی ندارد.</p>
+    <% } %>
+
+    <div class="pager">
+      <% if (pageNo > 1) { %>
+        <a class="btn btn--ghost btn--sm" href="?page=<%= pageNo - 1 %>">صفحه قبل</a>
+      <% } else { %><span></span><% } %>
+      <span class="pager__current">صفحه <%= faNum(pageNo) %></span>
+      <% if (pageNo < source.page_count) { %>
+        <a class="btn btn--ghost btn--sm" href="?page=<%= pageNo + 1 %>">صفحه بعد</a>
+      <% } else { %><span></span><% } %>
+    </div>
+  </section>
+
+<% } %>
+
+<p><a href="/teacher/sources">← بازگشت به لیست منابع</a></p>
+
+<%- include('../../partials/foot') %>
