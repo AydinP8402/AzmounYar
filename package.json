@@ -10,7 +10,8 @@
     "db:seed": "node db/seed.js",
     "check:pdf": "node scripts/check-pdf.js",
     "test": "node --test",
-    "user:create": "node scripts/create-user.js"
+    "user:create": "node scripts/create-user.js",
+    "check:ai": "node scripts/check-ai.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5",
