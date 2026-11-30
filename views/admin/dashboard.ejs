@@ -19,10 +19,64 @@
 </div>
 
 <section class="panel">
-  <div class="panel__header"><h2>فازهای بعدی</h2></div>
-  <p class="empty-state">
-    مدیریت کاربران (ساخت/حذف/تغییر نقش) توی فاز بعدی اضافه میشه.
-  </p>
+  <div class="panel__header">
+    <h2>ساخت کاربر جدید</h2>
+  </div>
+
+  <% if (formError) { %>
+    <div class="alert alert--error"><%= formError %></div>
+  <% } %>
+
+  <form method="POST" action="/admin/users" class="form-grid">
+    <div class="form-field">
+      <label for="username">نام کاربری</label>
+      <input
+        id="username"
+        name="username"
+        type="text"
+        required
+        value="<%= (formData && formData.username) || '' %>"
+        placeholder="مثلاً: teacher_ali یا st_1405"
+      />
+    </div>
+
+    <div class="form-field">
+      <label for="password">رمز عبور (حداقل ۶ کاراکتر)</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        required
+        minlength="6"
+        placeholder="رمز عبور کاربر"
+      />
+    </div>
+
+    <div class="form-field">
+      <label for="role">نقش کاربر</label>
+      <% const selectedRole = (formData && formData.role) || 'student'; %>
+      <select id="role" name="role" required>
+        <option value="student" <%= selectedRole === 'student' ? 'selected' : '' %>>دانشجو (student)</option>
+        <option value="teacher" <%= selectedRole === 'teacher' ? 'selected' : '' %>>استاد (teacher)</option>
+        <option value="admin" <%= selectedRole === 'admin' ? 'selected' : '' %>>ادمین (admin)</option>
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="full_name">نام کامل (اختیاری)</label>
+      <input
+        id="full_name"
+        name="full_name"
+        type="text"
+        value="<%= (formData && formData.full_name) || '' %>"
+        placeholder="مثلاً: علی رضایی"
+      />
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">ایجاد کاربر</button>
+    </div>
+  </form>
 </section>
 
 <%- include('../partials/foot') %>

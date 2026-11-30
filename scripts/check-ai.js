@@ -5,6 +5,7 @@
 // embedding رو امتحان می‌کنه و سرعت و خطاهای احتمالی رو نشون میده.
 require("dotenv").config();
 const { loadProviders, settings, listModelsOn, chatOn, embedOn } = require("../services/aiClient");
+const { makeSolidPng } = require("../utils/tinyPng");
 
 const HINTS = {
   401: "کلید API اشتباهه یا غیرفعال شده. کلید رو دوباره از پنل سرویس کپی کن (بدون فاصله اضافه).",
@@ -65,12 +66,54 @@ async function main() {
     const chatRes = await step("تست چت (فارسی)", () =>
       chatOn(p, [{ role: "user", content: "فقط کلمه «آماده» را بنویس." }], {}, cfg)
     );
-    if (chatRes.ok) console.log(`         پاسخ مدل: ${chatRes.result.text.trim().slice(0, 80)}`);
+    if (chatRes.ok) {
+      console.log(`         پاسخ مدل: ${chatRes.result.text.trim().slice(0, 80)}`);
+      const u = chatRes.result.usage;
+      if (u) console.log(`         مصرف: ${u.prompt_tokens ?? "؟"} توکن ورودی، ${u.completion_tokens ?? "؟"} توکن خروجی`);
+    }
+
+    // سؤال‌هایی که بعداً می‌سازیم باید JSON باشن؛ ببینیم مدل می‌تونه فقط JSON بده
+    const jsonRes = await step("تست خروجی JSON (برای تولید سؤال)", async () => {
+      const r = await chatOn(
+        p,
+        [{ role: "user", content: 'فقط یک شیء JSON بده، بدون هیچ متن دیگه: {"question": "یک سؤال کوتاه درباره شبکه", "options": ["الف", "ب", "ج", "د"]}' }],
+        {},
+        cfg
+      );
+      // بعضی مدل‌ها JSON رو توی ```json ... ``` می‌پیچن؛ اینجا حذفش می‌کنیم
+      const cleaned = r.text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+      const parsed = JSON.parse(cleaned);
+      if (typeof parsed.question !== "string" || !Array.isArray(parsed.options) || parsed.options.length !== 4) {
+        throw new Error("JSON برگشت ولی ساختارش با خواسته‌ی ما نمی‌خونه.");
+      }
+      return parsed;
+    });
+
+    // OCR یعنی فرستادن عکس به مدل. با یه مربع قرمز ساده امتحان می‌کنیم
+    const visionModel = p.visionModel || p.chatModel;
+    const visionRes = await step(`تست ورودی تصویر (مدل ${visionModel || "؟"})`, async () => {
+      const png = makeSolidPng(32, 32, [255, 0, 0]).toString("base64");
+      return chatOn(
+        p,
+        [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "رنگ این تصویر چیست؟ فقط یک کلمه فارسی بنویس." },
+              { type: "image_url", image_url: { url: `data:image/png;base64,${png}` } },
+            ],
+          },
+        ],
+        { model: visionModel },
+        cfg
+      );
+    });
+    if (visionRes.ok) console.log(`         پاسخ مدل درباره تصویر: ${visionRes.result.text.trim().slice(0, 60)} (انتظار: قرمز)`);
 
     const embedRes = await step("تست embedding", () => embedOn(p, ["شبکه‌های کامپیوتری"], {}, cfg));
     if (embedRes.ok) console.log(`         ابعاد بردار: ${embedRes.result.vectors[0].length}`);
 
-    allOk = allOk && models.ok && chatRes.ok && embedRes.ok;
+    allOk = allOk && models.ok && chatRes.ok && embedRes.ok && jsonRes.ok && visionRes.ok;
   }
 
   console.log(allOk ? "\nهمه‌چیز درسته." : "\nبعضی بخش‌ها مشکل دارن؛ راهنماهای بالا رو ببین.");

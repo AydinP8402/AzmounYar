@@ -1,5 +1,6 @@
-// مدیریت منابع آموزشی استاد: لیست، آپلود، مشاهده متن استخراج‌شده، حذف
-// و پردازش مجدد. نقش «teacher» قبلاً توی routes/teacher.js چک شده.
+// مدیریت منابع آموزشی استاد: لیست، آپلود، مشاهده متن استخراج‌شده، حذف،
+// پردازش مجدد، تولید سؤال با هوش مصنوعی و بازبینی سؤالات (فاز ۳).
+// نقش «teacher» قبلاً توی routes/teacher.js چک شده.
 //
 // نکته امنیتی: توی همه کوئری‌ها شرط teacher_id هست، یعنی هر استاد فقط منبع‌های
 // خودش رو می‌بینه و حتی اگه id منبع یه استاد دیگه رو توی URL بزنه، «پیدا نشد» می‌گیره.
@@ -14,7 +15,8 @@ const asyncHandler = require("../utils/asyncHandler");
 const { setFlash } = require("../middleware/flash");
 const { fixFilenameEncoding } = require("../utils/textCleaner");
 const { looksLikePdf, looksLikeText, removeQuietly } = require("../utils/fileChecks");
-const { enqueueProcessing } = require("../services/sourceProcessor");
+const { enqueueProcessing, ensureSourceChunks } = require("../services/sourceProcessor");
+const { generateQuestionsFromChunk } = require("../services/aiClient");
 
 const router = express.Router();
 
@@ -176,7 +178,150 @@ router.get(
       pageText = rows[0] ? rows[0].content : "";
     }
 
-    res.render("teacher/sources/show", { pageTitle: source.title, source, pageNo, pageText });
+    const [chunkRows] = await pool.query(
+      "SELECT COUNT(*) AS cnt FROM source_chunks WHERE source_id = ?",
+      [source.id]
+    );
+    const chunkCount = chunkRows[0] ? Number(chunkRows[0].cnt) : 0;
+
+    const [questionRows] = await pool.query(
+      `SELECT id, question_text, options_json, correct_index, explanation, source_page, status, created_at
+         FROM generated_questions
+        WHERE source_id = ? AND teacher_id = ?
+        ORDER BY id DESC
+        LIMIT 20`,
+      [source.id, req.session.user.id]
+    );
+
+    const questions = questionRows.map((q) => {
+      let options = [];
+      try {
+        options = Array.isArray(q.options_json) ? q.options_json : JSON.parse(q.options_json || "[]");
+      } catch (err) {
+        options = [];
+      }
+      return { ...q, options };
+    });
+
+    res.render("teacher/sources/show", {
+      pageTitle: source.title,
+      source,
+      pageNo,
+      pageText,
+      chunkCount,
+      questions,
+    });
+  })
+);
+
+// ---------- تولید سؤال با هوش مصنوعی از روی قطعات منبع آماده (فاز ۳) ----------
+router.post(
+  "/:id/generate-questions",
+  asyncHandler(async (req, res, next) => {
+    const id = parseId(req.params.id);
+    if (!id) return next();
+
+    const source = await findOwnedSource(id, req.session.user.id);
+    if (!source) return next();
+
+    if (source.status !== "ready") {
+      setFlash(req, "warning", "تولید سؤال فقط برای منابع در وضعیت «آماده» امکان‌پذیر است.");
+      return res.redirect("/teacher/sources/" + id);
+    }
+
+    const chunks = await ensureSourceChunks(source.id);
+    if (chunks.length === 0) {
+      setFlash(req, "warning", "متن کافی برای تکه‌بندی و تولید سؤال در این منبع پیدا نشد.");
+      return res.redirect("/teacher/sources/" + id);
+    }
+
+    // برای کنترل هزینه توکن و سرعت، در هر بار کلیک حداکثر ۳ قطعه اول پردازش می‌شوند
+    const targetChunks = chunks.slice(0, 3);
+    const perChunkCount = Math.min(Math.max(Number.parseInt(req.body.count, 10) || 2, 1), 4);
+
+    let insertedCount = 0;
+    try {
+      for (const chunk of targetChunks) {
+        const result = await generateQuestionsFromChunk({
+          chunkText: chunk.content,
+          courseName: source.course_name || "",
+          sourceTitle: source.title,
+          pageStart: chunk.page_start,
+          pageEnd: chunk.page_end,
+          count: perChunkCount,
+        });
+
+        for (const q of result.questions) {
+          await pool.query(
+            `INSERT INTO generated_questions
+               (source_id, chunk_id, teacher_id, question_type, question_text, options_json, correct_index, explanation, source_page, status)
+             VALUES (?, ?, ?, 'mcq', ?, ?, ?, ?, ?, 'pending')`,
+            [
+              source.id,
+              chunk.id,
+              req.session.user.id,
+              q.question_text,
+              JSON.stringify(q.options),
+              q.correct_index,
+              q.explanation || null,
+              q.source_page,
+            ]
+          );
+          insertedCount += 1;
+        }
+      }
+
+      setFlash(
+        req,
+        "success",
+        `${insertedCount} سؤال جدید از روی ${targetChunks.length} قطعه منبع تولید و در وضعیت «در انتظار بازبینی» ذخیره شد.`
+      );
+    } catch (err) {
+      console.error(`خطا در تولید سؤال برای منبع ${source.id}:`, err);
+      setFlash(req, "error", err && err.message ? err.message : "تولید سؤال با هوش مصنوعی ناموفق بود.");
+    }
+
+    res.redirect("/teacher/sources/" + id);
+  })
+);
+
+// ---------- تایید سؤال برای ورود به بانک سؤال ----------
+router.post(
+  "/:id/questions/:questionId/approve",
+  asyncHandler(async (req, res, next) => {
+    const id = parseId(req.params.id);
+    const questionId = parseId(req.params.questionId);
+    if (!id || !questionId) return next();
+
+    const source = await findOwnedSource(id, req.session.user.id);
+    if (!source) return next();
+
+    await pool.query(
+      "UPDATE generated_questions SET status = 'approved' WHERE id = ? AND source_id = ? AND teacher_id = ?",
+      [questionId, source.id, req.session.user.id]
+    );
+    setFlash(req, "success", "سؤال تایید و به بانک سؤال اضافه شد.");
+    res.redirect("/teacher/sources/" + id);
+  })
+);
+
+// ---------- رد سؤال تولیدشده ----------
+router.post(
+  "/:id/questions/:questionId/reject",
+  asyncHandler(async (req, res, next) => {
+    const id = parseId(req.params.id);
+    const questionId = parseId(req.params.questionId);
+    if (!id || !questionId) return next();
+
+    const source = await findOwnedSource(id, req.session.user.id);
+    if (!source) return next();
+
+    await pool.query(
+      "UPDATE generated_questions SET status = 'rejected' WHERE id = ? AND source_id = ? AND teacher_id = ?",
+      [questionId, source.id, req.session.user.id]
+    );
+    setFlash(req, "success", "سؤال رد شد.");
+    res.redirect("/teacher/sources/" + id);
   })
 );
 
@@ -190,7 +335,7 @@ router.post(
     const source = await findOwnedSource(id, req.session.user.id);
     if (!source) return next();
 
-    // صفحه‌های استخراج‌شده با ON DELETE CASCADE خودکار پاک میشن
+    // صفحه‌های استخراج‌شده و قطعات/سؤالات با ON DELETE CASCADE خودکار پاک میشن
     await pool.query("DELETE FROM sources WHERE id = ? AND teacher_id = ?", [id, req.session.user.id]);
     await removeQuietly(path.join(config.uploadDir, path.basename(source.stored_filename)));
 

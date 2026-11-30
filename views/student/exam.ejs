@@ -1,0 +1,44 @@
+<%- include('../partials/head') %>
+
+<h1 class="page-title"><%= exam.title %></h1>
+<p class="page-subtitle">
+  <% if (exam.source_title) { %>منبع: <%= exam.source_title %> · <% } %>
+  تعداد سؤال: <%= faNum(questions.length) %>
+</p>
+
+<section class="panel">
+  <form method="POST" action="/student/exams/<%= exam.id %>/submit" class="exam-form">
+    <% questions.forEach(function(q, qIdx) { %>
+      <article class="question-card">
+        <div class="question-card__meta">
+          <span>سؤال <%= faNum(qIdx + 1) %></span>
+          <% if (q.source_page) { %>
+            <span>· صفحه <%= faNum(q.source_page) %></span>
+          <% } %>
+        </div>
+
+        <p class="question-card__text"><strong><%= q.question_text %></strong></p>
+
+        <div class="question-options">
+          <% (q.options || []).forEach(function(opt, optIdx) { %>
+            <label class="option-item">
+              <input
+                type="radio"
+                name="q_<%= q.id %>"
+                value="<%= optIdx %>"
+              />
+              <span><%= faNum(optIdx + 1) %>) <%= opt %></span>
+            </label>
+          <% }) %>
+        </div>
+      </article>
+    <% }) %>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">ثبت نهایی و پایان آزمون</button>
+      <a href="/student" class="btn">بازگشت به داشبورد</a>
+    </div>
+  </form>
+</section>
+
+<%- include('../partials/foot') %>

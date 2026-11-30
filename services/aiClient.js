@@ -40,6 +40,8 @@ function loadProviders(env = process.env) {
       apiKey,
       chatModel: (env[`${prefix}_CHAT_MODEL`] || "").trim(),
       embedModel: (env[`${prefix}_EMBED_MODEL`] || "").trim(),
+      // مدل مخصوص خوندن تصویر (OCR). اگه خالی باشه از همون مدل چت استفاده میشه
+      visionModel: (env[`${prefix}_VISION_MODEL`] || "").trim(),
     });
   }
   return providers;
@@ -216,4 +218,117 @@ async function embed(inputs, options = {}) {
   return embedOn(providers[0], inputs, options, settings());
 }
 
-module.exports = { AiError, loadProviders, settings, listModelsOn, chatOn, embedOn, chat, embed };
+// استخراج آرایه JSON از متن پاسخ مدل حتی اگر داخل ```json ... ``` باشد
+function extractJsonArray(rawText) {
+  const trimmed = String(rawText || "").trim();
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
+
+  try {
+    const parsed = JSON.parse(candidate);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.questions)) return parsed.questions;
+  } catch (err) {
+    // تلاش دوم برای پیدا کردن محدوده [...]
+  }
+
+  const start = candidate.indexOf("[");
+  const end = candidate.lastIndexOf("]");
+  if (start !== -1 && end > start) {
+    const sliced = candidate.slice(start, end + 1);
+    const parsed = JSON.parse(sliced);
+    if (Array.isArray(parsed)) return parsed;
+  }
+
+  throw new AiError("مدل نتوانست خروجی JSON معتبر برای سؤالات برگرداند.", {
+    retryable: false,
+    kind: "bad-response",
+    detail: trimmed.slice(0, 300),
+  });
+}
+
+// تولید سؤال چندگزینه‌ای دقیقاً بر اساس متن یک قطعه از جزوه
+async function generateQuestionsFromChunk({
+  chunkText,
+  courseName = "",
+  sourceTitle = "",
+  pageStart = 1,
+  pageEnd = 1,
+  count = 3,
+}) {
+  const safeCount = Math.min(Math.max(Number(count) || 3, 1), 6);
+  const systemPrompt = [
+    "شما طراح سؤال آزمون دانشگاهی هستید.",
+    "فقط و فقط بر اساس متن داده‌شده سؤال چندگزینه‌ای (۴ گزینه‌ای) به زبان فارسی استاندارد طرح کنید.",
+    "هیچ اطلاعات بیرونی یا حدسی که در متن نیست وارد نکنید.",
+    "پاسخ را دقیقاً و فقط به صورت یک آرایه JSON معتبر بدون متن اضافی برگردانید.",
+    'ساختار هر عنصر آرایه باید دقیقاً این کلیدها را داشته باشد: {"question_text":"...","options":["...","...","...","..."],"correct_index":0,"explanation":"...","source_page":1}',
+    "مقدار correct_index باید عددی بین 0 تا 3 باشد.",
+  ].join("\n");
+
+  const userPrompt = [
+    `عنوان منبع: ${sourceTitle || "نامشخص"}`,
+    `نام درس: ${courseName || "نامشخص"}`,
+    `بازه صفحات: ${pageStart} تا ${pageEnd}`,
+    `تعداد سؤال درخواستی: ${safeCount}`,
+    "متن منبع:",
+    chunkText,
+  ].join("\n");
+
+  const response = await chat([
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ]);
+
+  const rawList = extractJsonArray(response.text);
+  const normalized = [];
+
+  for (const item of rawList) {
+    if (!item || typeof item.question_text !== "string" || !item.question_text.trim()) continue;
+    const options = Array.isArray(item.options)
+      ? item.options.map((o) => String(o || "").trim()).filter(Boolean)
+      : [];
+    if (options.length !== 4) continue;
+
+    const idx = Number(item.correct_index);
+    const correctIndex = Number.isInteger(idx) && idx >= 0 && idx <= 3 ? idx : 0;
+
+    const rawPage = Number(item.source_page);
+    const sourcePage =
+      Number.isInteger(rawPage) && rawPage >= pageStart && rawPage <= pageEnd ? rawPage : pageStart;
+
+    normalized.push({
+      question_text: item.question_text.trim(),
+      options,
+      correct_index: correctIndex,
+      explanation: typeof item.explanation === "string" ? item.explanation.trim() : "",
+      source_page: sourcePage,
+    });
+  }
+
+  if (normalized.length === 0) {
+    throw new AiError("سؤالات برگشتی از هوش مصنوعی ساختار ۴ گزینه‌ای معتبر نداشتند.", {
+      retryable: false,
+      kind: "bad-response",
+    });
+  }
+
+  return {
+    questions: normalized.slice(0, safeCount),
+    model: response.model,
+    provider: response.provider,
+    usage: response.usage,
+  };
+}
+
+module.exports = {
+  AiError,
+  loadProviders,
+  settings,
+  listModelsOn,
+  chatOn,
+  embedOn,
+  chat,
+  embed,
+  generateQuestionsFromChunk,
+};

@@ -35,8 +35,115 @@
 </section>
 
 <section class="panel">
-  <div class="panel__header"><h2>بانک سؤالات من</h2></div>
-  <p class="empty-state">سؤالات تأییدشده‌ی تو بعداً اینجا نمایش داده میشن.</p>
+  <div class="panel__header">
+    <h2>ساخت آزمون جدید از بانک سؤالات تأییدشده</h2>
+  </div>
+
+  <% if (examError) { %>
+    <div class="alert alert--error"><%= examError %></div>
+  <% } %>
+  <% if (examSuccess) { %>
+    <div class="alert alert--success"><%= examSuccess %></div>
+  <% } %>
+
+  <form method="POST" action="/teacher/exams" class="form-grid">
+    <div class="form-field">
+      <label for="exam_title">عنوان آزمون</label>
+      <input
+        id="exam_title"
+        name="title"
+        type="text"
+        required
+        placeholder="مثلاً: میان‌ترم شبکه‌های محلی"
+      />
+    </div>
+
+    <div class="form-field">
+      <label for="source_id">منبع آموزشی (اختیاری)</label>
+      <select id="source_id" name="source_id">
+        <option value="">همه منابع تأییدشده</option>
+        <% (sourcesList || []).forEach(function(src) { %>
+          <option value="<%= src.id %>"><%= src.title %></option>
+        <% }) %>
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="question_count">تعداد سؤال</label>
+      <input
+        id="question_count"
+        name="question_count"
+        type="number"
+        min="1"
+        max="50"
+        value="5"
+        required
+      />
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">ایجاد آزمون</button>
+    </div>
+  </form>
+
+  <% if (examsList && examsList.length) { %>
+    <div class="exam-list" style="margin-top: 1rem;">
+      <% examsList.forEach(function(ex) { %>
+        <div class="exam-card">
+          <strong><%= ex.title %></strong>
+          <span>· تعداد سؤال: <%= faNum(ex.question_count || 0) %></span>
+          <% if (ex.source_title) { %>
+            <span>· منبع: <%= ex.source_title %></span>
+          <% } %>
+        </div>
+      <% }) %>
+    </div>
+  <% } %>
+</section>
+
+<section class="panel">
+  <div class="panel__header">
+    <h2>بانک سؤالات من (<%= faNum(approvedQuestions.length) %>)</h2>
+  </div>
+
+  <% if (!approvedQuestions.length) { %>
+    <p class="empty-state">سؤالات تأییدشده‌ی تو بعداً اینجا نمایش داده میشن.</p>
+  <% } else { %>
+    <div class="question-list">
+      <% approvedQuestions.forEach(function(q, idx) { %>
+        <article class="question-card">
+          <div class="question-card__meta">
+            <span>سؤال <%= faNum(idx + 1) %></span>
+            <% if (q.source_title) { %>
+              <span>· منبع: <%= q.source_title %></span>
+            <% } %>
+            <% if (q.source_page) { %>
+              <span>· صفحه <%= faNum(q.source_page) %></span>
+            <% } %>
+          </div>
+
+          <p class="question-card__text"><strong><%= q.question_text %></strong></p>
+
+          <% if (q.options && q.options.length) { %>
+            <ul class="question-card__options">
+              <% q.options.forEach(function(opt, optIdx) { %>
+                <li>
+                  <%= faNum(optIdx + 1) %>) <%= opt %>
+                  <% if (optIdx === q.correct_index) { %>
+                    <strong>[پاسخ صحیح]</strong>
+                  <% } %>
+                </li>
+              <% }) %>
+            </ul>
+          <% } %>
+
+          <% if (q.explanation) { %>
+            <p class="question-card__explanation">توضیح: <%= q.explanation %></p>
+          <% } %>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
 </section>
 
 <%- include('../partials/foot') %>

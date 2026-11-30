@@ -4,15 +4,56 @@
 <p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
 
 <section class="panel">
-  <div class="panel__header"><h2>آزمون‌های در دسترس</h2></div>
-  <p class="empty-state">
-    وقتی ماژول آزمون‌گیری ساخته بشه، آزمون‌های فعال اینجا نشون داده میشن.
-  </p>
+  <div class="panel__header">
+    <h2>آزمون‌های در دسترس</h2>
+  </div>
+
+  <% if (!availableExams || !availableExams.length) { %>
+    <p class="empty-state">
+      در حال حاضر آزمون فعالی ثبت نشده است.
+      <% if (approvedQuestionsCount > 0) { %>
+        (<%= faNum(approvedQuestionsCount) %> سؤال تأییدشده در سیستم آماده استفاده است.)
+      <% } %>
+    </p>
+  <% } else { %>
+    <div class="exam-list">
+      <% availableExams.forEach(function(exam) { %>
+        <article class="exam-card">
+          <h3><%= exam.title %></h3>
+          <p>
+            تعداد سؤال: <%= faNum(exam.questionCount || 0) %>
+            <% if (exam.source_title) { %>
+              · منبع: <%= exam.source_title %>
+            <% } %>
+          </p>
+          <a href="/student/exams/<%= exam.id %>" class="btn btn--primary">شروع آزمون</a>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
 </section>
 
 <section class="panel">
-  <div class="panel__header"><h2>کارنامه من</h2></div>
-  <p class="empty-state">نمرات و تحلیل عملکردت بعداً اینجا نمایش داده میشه.</p>
+  <div class="panel__header">
+    <h2>کارنامه من</h2>
+  </div>
+
+  <% if (!resultsHistory || !resultsHistory.length) { %>
+    <p class="empty-state">هنوز در آزمونی شرکت نکرده‌ای. پس از اتمام آزمون، نمره و نقاط ضعف اینجا ثبت می‌شوند.</p>
+  <% } else { %>
+    <div class="result-list">
+      <% resultsHistory.forEach(function(item) { %>
+        <article class="result-card">
+          <h3><%= item.examTitle %></h3>
+          <p>
+            نمره: <%= faNum(item.score_percent) %>٪
+            (<%= faNum(item.correct_count) %> از <%= faNum(item.total_count) %> صحیح)
+          </p>
+          <a href="/student/results/<%= item.id %>" class="btn">مشاهده کارنامه و نقاط ضعف</a>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
 </section>
 
 <%- include('../partials/foot') %>

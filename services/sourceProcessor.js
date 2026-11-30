@@ -1,6 +1,7 @@
 // پردازش یه منبع آپلودشده: متن رو درمیاره، تمیز می‌کنه و صفحه‌به‌صفحه
 // توی دیتابیس می‌ریزه. وضعیت منبع (processing / ready / needs_ocr / failed)
-// هم همین‌جا تعیین میشه.
+// هم همین‌جا تعیین میشه. در فاز ۳ قابلیت تکه‌بندی (Chunking) برای ارسال
+// بهینه به هوش مصنوعی هم اضافه شده است.
 const fs = require("fs/promises");
 const path = require("path");
 const pool = require("../db/pool");
@@ -12,6 +13,8 @@ const { cleanText, decodeTextFile, splitPlainTextIntoPages, looksScanned } = req
 // صفحه‌ها رو دسته‌دسته insert می‌کنیم. MySQL (مخصوصاً XAMPP) سقف حجم هر
 // کوئری داره (max_allowed_packet) و یه کتاب ۵۰۰ صفحه‌ای رو با یه کوئری نمیشه ریخت.
 const PAGE_INSERT_BATCH = 50;
+const CHUNK_INSERT_BATCH = 50;
+const DEFAULT_MAX_CHUNK_CHARS = 1800;
 
 async function loadRawPages(source) {
   // basename برای اینکه حتی اگه یه روز اسم فایل دستکاری شد، از پوشه آپلود بیرون نزنیم
@@ -69,6 +72,137 @@ async function savePages(sourceId, pages, status, charCount) {
   }
 }
 
+// برش متن طولانی در مرز مناسب (خط جدید یا فاصله) تا جمله‌ها نصفه نشوند
+function splitBlockBySize(text, maxChars) {
+  const parts = [];
+  let remaining = text.trim();
+
+  while (remaining.length > maxChars) {
+    let cutAt = remaining.lastIndexOf("\n", maxChars);
+    if (cutAt < Math.floor(maxChars * 0.5)) {
+      cutAt = remaining.lastIndexOf(" ", maxChars);
+    }
+    if (cutAt <= 0) {
+      cutAt = maxChars;
+    }
+    const piece = remaining.slice(0, cutAt).trim();
+    if (piece) parts.push(piece);
+    remaining = remaining.slice(cutAt).trim();
+  }
+
+  if (remaining) parts.push(remaining);
+  return parts;
+}
+
+// تبدیل صفحه‌های استخراج‌شده به قطعات استاندارد با حفظ بازه شماره صفحه
+function buildChunksFromPages(pages, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
+  const chunks = [];
+  let currentText = "";
+  let pageStart = null;
+  let pageEnd = null;
+
+  for (const row of pages) {
+    const pageNum = Number(row.page_number) || 1;
+    const cleanedPage = cleanText(row.content || "");
+    if (!cleanedPage) continue;
+
+    const pieces = splitBlockBySize(cleanedPage, maxChars);
+
+    for (const piece of pieces) {
+      const candidate = currentText ? `${currentText}\n\n${piece}` : piece;
+
+      if (currentText && candidate.length > maxChars) {
+        chunks.push({
+          chunk_index: chunks.length + 1,
+          page_start: pageStart,
+          page_end: pageEnd,
+          content: currentText,
+          char_count: currentText.replace(/\s/g, "").length,
+        });
+        currentText = piece;
+        pageStart = pageNum;
+        pageEnd = pageNum;
+      } else {
+        if (pageStart === null) pageStart = pageNum;
+        pageEnd = pageNum;
+        currentText = candidate;
+      }
+    }
+  }
+
+  if (currentText) {
+    chunks.push({
+      chunk_index: chunks.length + 1,
+      page_start: pageStart || 1,
+      page_end: pageEnd || pageStart || 1,
+      content: currentText,
+      char_count: currentText.replace(/\s/g, "").length,
+    });
+  }
+
+  return chunks;
+}
+
+// ساخت و ذخیره قطعات یک منبع در جدول source_chunks
+async function ensureSourceChunks(sourceId, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
+  const [existing] = await pool.query(
+    `SELECT id, chunk_index, page_start, page_end, char_count, content
+       FROM source_chunks
+      WHERE source_id = ?
+      ORDER BY chunk_index ASC`,
+    [sourceId]
+  );
+  if (existing.length > 0) return existing;
+
+  const [pages] = await pool.query(
+    `SELECT page_number, content
+       FROM source_pages
+      WHERE source_id = ?
+      ORDER BY page_number ASC`,
+    [sourceId]
+  );
+
+  const chunks = buildChunksFromPages(pages, maxChars);
+  if (chunks.length === 0) return [];
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query("DELETE FROM source_chunks WHERE source_id = ?", [sourceId]);
+
+    for (let i = 0; i < chunks.length; i += CHUNK_INSERT_BATCH) {
+      const rows = chunks.slice(i, i + CHUNK_INSERT_BATCH).map((c) => [
+        sourceId,
+        c.chunk_index,
+        c.page_start,
+        c.page_end,
+        c.char_count,
+        c.content,
+      ]);
+      await conn.query(
+        "INSERT INTO source_chunks (source_id, chunk_index, page_start, page_end, char_count, content) VALUES ?",
+        [rows]
+      );
+    }
+
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+
+  const [saved] = await pool.query(
+    `SELECT id, chunk_index, page_start, page_end, char_count, content
+       FROM source_chunks
+      WHERE source_id = ?
+      ORDER BY chunk_index ASC`,
+    [sourceId]
+  );
+  return saved;
+}
+
 async function processSource(sourceId) {
   try {
     const [rows] = await pool.query("SELECT id, stored_filename, file_type FROM sources WHERE id = ?", [sourceId]);
@@ -114,4 +248,10 @@ async function resetStuckSources() {
   );
 }
 
-module.exports = { processSource, enqueueProcessing, resetStuckSources };
+module.exports = {
+  processSource,
+  enqueueProcessing,
+  resetStuckSources,
+  buildChunksFromPages,
+  ensureSourceChunks,
+};

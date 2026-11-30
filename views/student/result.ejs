@@ -1,0 +1,77 @@
+<%- include('../partials/head') %>
+
+<h1 class="page-title">کارنامه آزمون: <%= attempt.exam_title %></h1>
+<p class="page-subtitle">
+  نمره نهایی: <strong><%= faNum(attempt.score_percent) %>٪</strong>
+  (<%= faNum(attempt.correct_count) %> پاسخ صحیح از <%= faNum(attempt.total_count) %> سؤال)
+</p>
+
+<section class="panel">
+  <div class="panel__header">
+    <h2>تحلیل نقاط ضعف (بخش‌های نیازمند مرور)</h2>
+  </div>
+
+  <% if (!weaknesses || !weaknesses.length) { %>
+    <p class="empty-state">عالی بود! در هیچ بخشی پاسخ غلط ثبت نشده است.</p>
+  <% } else { %>
+    <ul class="weakness-list">
+      <% weaknesses.forEach(function(w) { %>
+        <li>
+          <strong><%= w.sourceTitle %></strong> · <%= w.pageLabel %>
+          (تعداد غلط: <%= faNum(w.wrongCount) %>)
+        </li>
+      <% }) %>
+    </ul>
+  <% } %>
+</section>
+
+<section class="panel">
+  <div class="panel__header">
+    <h2>بررسی سؤال‌ها و پاسخ تشریحی</h2>
+  </div>
+
+  <div class="question-list">
+    <% details.forEach(function(item, idx) { %>
+      <article class="question-card">
+        <div class="question-card__meta">
+          <span>سؤال <%= faNum(idx + 1) %></span>
+          <span>· وضعیت: <strong><%= item.isCorrect ? 'صحیح' : 'غلط' %></strong></span>
+          <% if (item.sourceTitle) { %><span>· منبع: <%= item.sourceTitle %></span><% } %>
+          <% if (item.sourcePage) { %><span>· صفحه <%= faNum(item.sourcePage) %></span><% } %>
+        </div>
+
+        <p class="question-card__text"><strong><%= item.questionText %></strong></p>
+
+        <p>
+          پاسخ تو:
+          <strong>
+            <% if (item.selectedIndex !== null && item.options[item.selectedIndex] !== undefined) { %>
+              <%= faNum(item.selectedIndex + 1) %>) <%= item.options[item.selectedIndex] %>
+            <% } else { %>
+              بی‌پاسخ
+            <% } %>
+          </strong>
+        </p>
+
+        <p>
+          پاسخ صحیح:
+          <strong>
+            <% if (item.options[item.correctIndex] !== undefined) { %>
+              <%= faNum(item.correctIndex + 1) %>) <%= item.options[item.correctIndex] %>
+            <% } %>
+          </strong>
+        </p>
+
+        <% if (item.explanation) { %>
+          <p class="question-card__explanation">توضیح: <%= item.explanation %></p>
+        <% } %>
+      </article>
+    <% }) %>
+  </div>
+
+  <div class="form-actions">
+    <a href="/student" class="btn btn--primary">بازگشت به داشبورد دانشجو</a>
+  </div>
+</section>
+
+<%- include('../partials/foot') %>

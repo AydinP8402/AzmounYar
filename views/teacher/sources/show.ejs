@@ -6,6 +6,12 @@
     <p class="page-subtitle"><%= source.course_name || "بدون نام درس" %></p>
   </div>
   <div class="header-actions">
+    <% if (source.status === "ready") { %>
+      <form method="POST" action="/teacher/sources/<%= source.id %>/generate-questions">
+        <input type="hidden" name="count" value="2" />
+        <button type="submit" class="btn btn--primary">تولید سؤال با AI</button>
+      </form>
+    <% } %>
     <% if (source.status !== "processing") { %>
       <form method="POST" action="/teacher/sources/<%= source.id %>/reprocess">
         <button type="submit" class="btn btn--ghost">پردازش مجدد</button>
@@ -25,6 +31,7 @@
     <div><dt>نوع / حجم</dt><dd><%= source.file_type.toUpperCase() %> · <%= formatBytes(source.file_size) %></dd></div>
     <div><dt>تعداد صفحه</dt><dd><%= source.page_count ? faNum(source.page_count) : "—" %></dd></div>
     <div><dt>تعداد کاراکتر</dt><dd><%= source.char_count ? faNum(source.char_count) : "—" %></dd></div>
+    <div><dt>تعداد قطعه (Chunk)</dt><dd><%= typeof chunkCount === "number" && chunkCount > 0 ? faNum(chunkCount) : "—" %></dd></div>
     <div><dt>تاریخ آپلود</dt><dd><%= formatDateTime(source.created_at) %></dd></div>
   </dl>
 </section>
@@ -74,6 +81,50 @@
       <% } else { %><span></span><% } %>
     </div>
   </section>
+
+  <% if (Array.isArray(questions) && questions.length > 0) { %>
+    <section class="panel">
+      <div class="panel__header">
+        <h2>سؤالات تولیدشده از این منبع (<%= faNum(questions.length) %>)</h2>
+      </div>
+      <div class="question-list">
+        <% questions.forEach(function (q, idx) { %>
+          <% const qStatusLabel = q.status === "approved" ? "تاییدشده (بانک سؤال)" : (q.status === "rejected" ? "ردشده" : "در انتظار بازبینی"); %>
+          <article class="question-card">
+            <div class="question-card__meta">
+              <span>سؤال <%= faNum(idx + 1) %></span>
+              <% if (q.source_page) { %><span>· صفحه <%= faNum(q.source_page) %></span><% } %>
+              <span>· وضعیت: <%= qStatusLabel %></span>
+              <% if (q.status !== "approved") { %>
+                <form method="POST" action="/teacher/sources/<%= source.id %>/questions/<%= q.id %>/approve" style="display:inline">
+                  <button type="submit" class="btn btn--ghost btn--sm">تایید سؤال</button>
+                </form>
+              <% } %>
+              <% if (q.status !== "rejected") { %>
+                <form method="POST" action="/teacher/sources/<%= source.id %>/questions/<%= q.id %>/reject" style="display:inline">
+                  <button type="submit" class="btn btn--danger btn--sm">رد سؤال</button>
+                </form>
+              <% } %>
+            </div>
+            <p class="question-card__text"><strong><%= q.question_text %></strong></p>
+            <% if (Array.isArray(q.options) && q.options.length > 0) { %>
+              <ul class="question-card__options">
+                <% q.options.forEach(function (opt, optIdx) { %>
+                  <li>
+                    <%= faNum(optIdx + 1) %>) <%= opt %>
+                    <% if (optIdx === Number(q.correct_index)) { %><strong>[پاسخ صحیح]</strong><% } %>
+                  </li>
+                <% }); %>
+              </ul>
+            <% } %>
+            <% if (q.explanation) { %>
+              <p class="question-card__explanation">توضیح: <%= q.explanation %></p>
+            <% } %>
+          </article>
+        <% }); %>
+      </div>
+    </section>
+  <% } %>
 
 <% } %>
 
