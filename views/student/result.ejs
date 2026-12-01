@@ -42,6 +42,12 @@
 
         <p class="question-card__text"><strong><%= item.questionText %></strong></p>
 
+        <% if (item.questionImage) { %>
+          <div style="margin: 0.5rem 0;">
+            <img src="<%= item.questionImage %>" alt="تصویر سؤال" style="max-width: 100%; max-height: 280px; border-radius: 8px;" />
+          </div>
+        <% } %>
+
         <p>
           پاسخ تو:
           <strong>
@@ -51,6 +57,11 @@
               بی‌پاسخ
             <% } %>
           </strong>
+          <% if (item.selectedIndex !== null && item.optionImages && item.optionImages[item.selectedIndex]) { %>
+            <div style="margin-top: 0.35rem;">
+              <img src="<%= item.optionImages[item.selectedIndex] %>" alt="تصویر پاسخ انتخابی" style="max-width: 220px; max-height: 150px; border-radius: 6px;" />
+            </div>
+          <% } %>
         </p>
 
         <p>
@@ -60,6 +71,11 @@
               <%= faNum(item.correctIndex + 1) %>) <%= item.options[item.correctIndex] %>
             <% } %>
           </strong>
+          <% if (item.optionImages && item.optionImages[item.correctIndex]) { %>
+            <div style="margin-top: 0.35rem;">
+              <img src="<%= item.optionImages[item.correctIndex] %>" alt="تصویر پاسخ صحیح" style="max-width: 220px; max-height: 150px; border-radius: 6px;" />
+            </div>
+          <% } %>
         </p>
 
         <% if (item.explanation) { %>

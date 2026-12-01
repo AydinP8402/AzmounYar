@@ -4,10 +4,17 @@
 <p class="page-subtitle">
   <% if (exam.source_title) { %>منبع: <%= exam.source_title %> · <% } %>
   تعداد سؤال: <%= faNum(questions.length) %>
+  <% if (endsAtJalali) { %> · مهلت پایان: <%= endsAtJalali %><% } %>
 </p>
 
 <section class="panel">
-  <form method="POST" action="/student/exams/<%= exam.id %>/submit" class="exam-form">
+  <div class="panel__header">
+    <h2>زمان باقی‌مانده: <span id="exam-timer" dir="ltr">--:--</span></h2>
+  </div>
+
+  <form id="exam-form" method="POST" action="/student/exams/<%= exam.id %>/submit" class="exam-form">
+    <input type="hidden" name="attempt_id" value="<%= attemptId %>" />
+
     <% questions.forEach(function(q, qIdx) { %>
       <article class="question-card">
         <div class="question-card__meta">
@@ -19,15 +26,26 @@
 
         <p class="question-card__text"><strong><%= q.question_text %></strong></p>
 
+        <% if (q.question_image) { %>
+          <div style="margin: 0.6rem 0;">
+            <img src="<%= q.question_image %>" alt="تصویر سؤال" style="max-width: 100%; max-height: 300px; border-radius: 8px;" />
+          </div>
+        <% } %>
+
         <div class="question-options">
           <% (q.options || []).forEach(function(opt, optIdx) { %>
-            <label class="option-item">
+            <label class="option-item" style="display: block; margin-bottom: 0.5rem;">
               <input
                 type="radio"
                 name="q_<%= q.id %>"
                 value="<%= optIdx %>"
               />
               <span><%= faNum(optIdx + 1) %>) <%= opt %></span>
+              <% if (q.optionImages && q.optionImages[optIdx]) { %>
+                <div style="margin-top: 0.35rem; margin-right: 1.4rem;">
+                  <img src="<%= q.optionImages[optIdx] %>" alt="تصویر گزینه" style="max-width: 240px; max-height: 160px; border-radius: 6px;" />
+                </div>
+              <% } %>
             </label>
           <% }) %>
         </div>
@@ -40,5 +58,57 @@
     </div>
   </form>
 </section>
+
+<script>
+  (function () {
+    let remaining = Number(<%= JSON.stringify(remainingSeconds) %>);
+    const timerEl = document.getElementById("exam-timer");
+    const formEl = document.getElementById("exam-form");
+    let submitted = false;
+
+    function toPersian(str) {
+      const p = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+      return String(str).replace(/\d/g, (d) => p[Number(d)]);
+    }
+
+    function formatClock(totalSec) {
+      const s = Math.max(0, totalSec);
+      const hrs = Math.floor(s / 3600);
+      const mins = Math.floor((s % 3600) / 60);
+      const secs = s % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      if (hrs > 0) {
+        return toPersian(`${pad(hrs)}:${pad(mins)}:${pad(secs)}`);
+      }
+      return toPersian(`${pad(mins)}:${pad(secs)}`);
+    }
+
+    function autoSubmit() {
+      if (submitted) return;
+      submitted = true;
+      if (formEl) formEl.submit();
+    }
+
+    if (timerEl) {
+      timerEl.textContent = formatClock(remaining);
+    }
+
+    if (remaining <= 0) {
+      autoSubmit();
+      return;
+    }
+
+    const interval = setInterval(function () {
+      remaining -= 1;
+      if (timerEl) {
+        timerEl.textContent = formatClock(remaining);
+      }
+      if (remaining <= 0) {
+        clearInterval(interval);
+        autoSubmit();
+      }
+    }, 1000);
+  })();
+</script>
 
 <%- include('../partials/foot') %>

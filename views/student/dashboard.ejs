@@ -22,11 +22,21 @@
           <h3><%= exam.title %></h3>
           <p>
             تعداد سؤال: <%= faNum(exam.questionCount || 0) %>
+            · مدت آزمون: <%= faNum(exam.duration_minutes || 15) %> دقیقه
             <% if (exam.source_title) { %>
               · منبع: <%= exam.source_title %>
             <% } %>
           </p>
-          <a href="/student/exams/<%= exam.id %>" class="btn btn--primary">شروع آزمون</a>
+          <p>
+            شروع: <%= exam.startsAtJalali %> · پایان: <%= exam.endsAtJalali %>
+            · وضعیت: <strong><%= exam.availability.label %></strong>
+          </p>
+
+          <% if (exam.availability.canEnter) { %>
+            <a href="/student/exams/<%= exam.id %>" class="btn btn--primary">شروع آزمون</a>
+          <% } else { %>
+            <button type="button" class="btn" disabled><%= exam.availability.label %></button>
+          <% } %>
         </article>
       <% }) %>
     </div>
@@ -48,6 +58,7 @@
           <p>
             نمره: <%= faNum(item.score_percent) %>٪
             (<%= faNum(item.correct_count) %> از <%= faNum(item.total_count) %> صحیح)
+            · زمان ثبت: <%= item.submittedAtJalali %>
           </p>
           <a href="/student/results/<%= item.id %>" class="btn">مشاهده کارنامه و نقاط ضعف</a>
         </article>

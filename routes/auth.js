@@ -1,11 +1,3 @@
-// =======================================================================
-// routes/auth.js
-// -----------------------------------------------------------------------
-// ورود و خروج. چون مدل دیتابیسمون الان MySQL هست (نه SQLite سینک قبلی)،
-// همه کوئری‌ها رو با async/await می‌نویسیم -- pool.query یک Promise
-// برمی‌گردونه که باید منتظرش بمونیم.
-// =======================================================================
-
 const express = require("express");
 const router = express.Router();
 const pool = require("../db/pool");
@@ -17,13 +9,12 @@ router.get("/login", (req, res) => {
 });
 
 router.post("/login", async (req, res) => {
-  const { username, password } = req.body;
+  const cleanUsername = String(req.body.username || "").trim();
+  const password = String(req.body.password || "");
 
   try {
-    // pool.query با mysql2/promise همیشه یک آرایه دو عضوی برمی‌گردونه:
-    // [ردیف‌های نتیجه, اطلاعات فیلدها]. ما فقط ردیف‌ها رو لازم داریم.
-    const [rows] = await pool.query("SELECT * FROM users WHERE username = ?", [username]);
-    const user = rows[0]; // اگه کاربری پیدا نشه، rows یه آرایه خالیه و user میشه undefined
+    const [rows] = await pool.query("SELECT * FROM users WHERE username = ?", [cleanUsername]);
+    const user = rows[0];
 
     if (!user || !verifyPassword(password, user.password_hash, user.password_salt)) {
       return res.render("login", {
@@ -32,7 +23,6 @@ router.post("/login", async (req, res) => {
       });
     }
 
-    // فقط اطلاعات غیرحساس رو توی سشن نگه می‌داریم (نه هش رمز عبور!)
     req.session.user = {
       id: user.id,
       username: user.username,
@@ -42,8 +32,6 @@ router.post("/login", async (req, res) => {
 
     res.redirect("/");
   } catch (err) {
-    // اگه مثلاً MySQL روشن نباشه یا دیتابیس ساخته نشده باشه، به‌جای کرش
-    // کردن سرور، یه پیام قابل‌فهم نشون میدیم
     console.error("خطا در ورود:", err.message);
     res.render("login", {
       error: "مشکلی در اتصال به دیتابیس پیش اومد. مطمئن شو MySQL روشنه.",

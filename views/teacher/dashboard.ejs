@@ -36,6 +36,91 @@
 
 <section class="panel">
   <div class="panel__header">
+    <h2>افزودن دستی سؤال به بانک سؤالات (متنی یا تصویری)</h2>
+  </div>
+
+  <% if (manualError) { %>
+    <div class="alert alert--error"><%= manualError %></div>
+  <% } %>
+  <% if (manualSuccess) { %>
+    <div class="alert alert--success"><%= manualSuccess %></div>
+  <% } %>
+
+  <form method="POST" action="/teacher/questions/manual" enctype="multipart/form-data" class="form-grid">
+    <div class="form-field">
+      <label for="manual_question_text">صورت سؤال (متن)</label>
+      <textarea
+        id="manual_question_text"
+        name="question_text"
+        rows="3"
+        placeholder="صورت سؤال را بنویسید (برای سؤالات فرمول‌دار یا نموداری می‌توانید تصویر هم آپلود کنید)..."
+      ></textarea>
+    </div>
+
+    <div class="form-field">
+      <label for="question_image">تصویر صورت سؤال (اختیاری — JPG/PNG/WEBP)</label>
+      <input id="question_image" name="question_image" type="file" accept="image/*" />
+    </div>
+
+    <div class="form-field">
+      <label for="manual_source_id">مرتبط با منبع آموزشی (اختیاری — برای تحلیل نقاط ضعف)</label>
+      <select id="manual_source_id" name="source_id">
+        <option value="">بدون منبع خاص (عمومی)</option>
+        <% (sourcesList || []).forEach(function(src) { %>
+          <option value="<%= src.id %>"><%= src.title %></option>
+        <% }) %>
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="manual_source_page">شماره صفحه جزوه (اختیاری)</label>
+      <input id="manual_source_page" name="source_page" type="number" min="1" placeholder="مثلاً: 12" />
+    </div>
+
+    <% [0, 1, 2, 3].forEach(function(optIdx) { %>
+      <div class="form-field">
+        <label for="option_<%= optIdx %>">گزینه <%= faNum(optIdx + 1) %> (متن)</label>
+        <input
+          id="option_<%= optIdx %>"
+          name="option_<%= optIdx %>"
+          type="text"
+          placeholder="متن گزینه <%= faNum(optIdx + 1) %> (یا تصویر زیر را انتخاب کنید)"
+        />
+        <label for="option_image_<%= optIdx %>" style="margin-top: 0.4rem; display: block;">
+          تصویر گزینه <%= faNum(optIdx + 1) %> (اختیاری)
+        </label>
+        <input id="option_image_<%= optIdx %>" name="option_image_<%= optIdx %>" type="file" accept="image/*" />
+      </div>
+    <% }) %>
+
+    <div class="form-field">
+      <label for="correct_index">گزینه صحیح</label>
+      <select id="correct_index" name="correct_index" required>
+        <option value="0">گزینه ۱</option>
+        <option value="1">گزینه ۲</option>
+        <option value="2">گزینه ۳</option>
+        <option value="3">گزینه ۴</option>
+      </select>
+    </div>
+
+    <div class="form-field">
+      <label for="manual_explanation">توضیح پاسخ تشریحی (اختیاری — پس از آزمون به دانشجو نمایش داده می‌شود)</label>
+      <textarea
+        id="manual_explanation"
+        name="explanation"
+        rows="2"
+        placeholder="نکته کلیدی یا راه‌حل سؤال..."
+      ></textarea>
+    </div>
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">+ افزودن سؤال به بانک سؤالات</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel__header">
     <h2>ساخت آزمون جدید از بانک سؤالات تأییدشده</h2>
   </div>
 
@@ -54,14 +139,14 @@
         name="title"
         type="text"
         required
-        placeholder="مثلاً: میان‌ترم شبکه‌های محلی"
+        placeholder="مثلاً: میان‌ترم ریاضیات گسسته"
       />
     </div>
 
     <div class="form-field">
       <label for="source_id">منبع آموزشی (اختیاری)</label>
       <select id="source_id" name="source_id">
-        <option value="">همه منابع تأییدشده</option>
+        <option value="">همه سؤالات تأییدشده (هوش مصنوعی + دستی)</option>
         <% (sourcesList || []).forEach(function(src) { %>
           <option value="<%= src.id %>"><%= src.title %></option>
         <% }) %>
@@ -81,6 +166,41 @@
       />
     </div>
 
+    <div class="form-field">
+      <label for="duration_minutes">مدت‌زمان آزمون (دقیقه)</label>
+      <input
+        id="duration_minutes"
+        name="duration_minutes"
+        type="number"
+        min="1"
+        max="300"
+        value="15"
+        required
+      />
+    </div>
+
+    <div class="form-field">
+      <label for="starts_at_jalali">شروع آزمون (شمسی — اختیاری)</label>
+      <input
+        id="starts_at_jalali"
+        name="starts_at_jalali"
+        type="text"
+        dir="ltr"
+        placeholder="مثلاً: 1405/09/15 10:00"
+      />
+    </div>
+
+    <div class="form-field">
+      <label for="ends_at_jalali">پایان مهلت ورود (شمسی — اختیاری)</label>
+      <input
+        id="ends_at_jalali"
+        name="ends_at_jalali"
+        type="text"
+        dir="ltr"
+        placeholder="مثلاً: 1405/09/15 12:00"
+      />
+    </div>
+
     <div class="form-actions">
       <button type="submit" class="btn btn--primary">ایجاد آزمون</button>
     </div>
@@ -92,6 +212,9 @@
         <div class="exam-card">
           <strong><%= ex.title %></strong>
           <span>· تعداد سؤال: <%= faNum(ex.question_count || 0) %></span>
+          <span>· مدت: <%= faNum(ex.duration_minutes || 15) %> دقیقه</span>
+          <span>· شروع: <%= ex.startsAtJalali %></span>
+          <span>· پایان: <%= ex.endsAtJalali %></span>
           <% if (ex.source_title) { %>
             <span>· منبع: <%= ex.source_title %></span>
           <% } %>
@@ -107,7 +230,7 @@
   </div>
 
   <% if (!approvedQuestions.length) { %>
-    <p class="empty-state">سؤالات تأییدشده‌ی تو بعداً اینجا نمایش داده میشن.</p>
+    <p class="empty-state">سؤالات تأییدشده یا دستیِ تو اینجا نمایش داده میشن.</p>
   <% } else { %>
     <div class="question-list">
       <% approvedQuestions.forEach(function(q, idx) { %>
@@ -124,6 +247,12 @@
 
           <p class="question-card__text"><strong><%= q.question_text %></strong></p>
 
+          <% if (q.question_image) { %>
+            <div style="margin: 0.5rem 0;">
+              <img src="<%= q.question_image %>" alt="تصویر سؤال" style="max-width: 100%; max-height: 280px; border-radius: 8px;" />
+            </div>
+          <% } %>
+
           <% if (q.options && q.options.length) { %>
             <ul class="question-card__options">
               <% q.options.forEach(function(opt, optIdx) { %>
@@ -131,6 +260,11 @@
                   <%= faNum(optIdx + 1) %>) <%= opt %>
                   <% if (optIdx === q.correct_index) { %>
                     <strong>[پاسخ صحیح]</strong>
+                  <% } %>
+                  <% if (q.optionImages && q.optionImages[optIdx]) { %>
+                    <div style="margin-top: 0.35rem;">
+                      <img src="<%= q.optionImages[optIdx] %>" alt="تصویر گزینه" style="max-width: 240px; max-height: 160px; border-radius: 6px;" />
+                    </div>
                   <% } %>
                 </li>
               <% }) %>
