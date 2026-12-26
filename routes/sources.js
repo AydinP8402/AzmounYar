@@ -1,9 +1,5 @@
 // مدیریت منابع آموزشی استاد: لیست، آپلود، مشاهده متن استخراج‌شده، حذف،
-// پردازش مجدد، تولید سؤال با هوش مصنوعی و بازبینی سؤالات (فاز ۳).
-// نقش «teacher» قبلاً توی routes/teacher.js چک شده.
-//
-// نکته امنیتی: توی همه کوئری‌ها شرط teacher_id هست، یعنی هر استاد فقط منبع‌های
-// خودش رو می‌بینه و حتی اگه id منبع یه استاد دیگه رو توی URL بزنه، «پیدا نشد» می‌گیره.
+// پردازش مجدد، OCR، تولید سؤال با هوش مصنوعی و بازبینی سؤالات (فاز ۳).
 const express = require("express");
 const path = require("path");
 const crypto = require("crypto");
@@ -15,15 +11,13 @@ const asyncHandler = require("../utils/asyncHandler");
 const { setFlash } = require("../middleware/flash");
 const { fixFilenameEncoding } = require("../utils/textCleaner");
 const { looksLikePdf, looksLikeText, removeQuietly } = require("../utils/fileChecks");
-const { enqueueProcessing, ensureSourceChunks } = require("../services/sourceProcessor");
+const { enqueueProcessing, ensureSourceChunks, runOcrOnSource } = require("../services/sourceProcessor");
 const { generateQuestionsFromChunk } = require("../services/aiClient");
 
 const router = express.Router();
 
 const ALLOWED_EXTENSIONS = new Set([".pdf", ".txt"]);
 
-// فایل رو با یه اسم تصادفی ذخیره می‌کنیم؛ اسم اصلی (که ممکنه فارسی یا حتی
-// مشکوک باشه) فقط توی دیتابیس می‌مونه. هم تداخل اسم پیش نمیاد، هم مسیر امن‌تره.
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, config.uploadDir),
   filename: (req, file, cb) => {
@@ -42,7 +36,6 @@ const upload = multer({
   },
 });
 
-// multer با callback کار می‌کنه؛ اینجا به Promise تبدیلش می‌کنیم که بشه await کرد
 function runUpload(req, res) {
   return new Promise((resolve, reject) => {
     upload.single("file")(req, res, (err) => (err ? reject(err) : resolve()));
@@ -69,13 +62,11 @@ async function findOwnedSource(id, teacherId) {
   return rows[0] || null;
 }
 
-// id توی URL باید عدد صحیح مثبت باشه، وگرنه این route رد میشه و ۴۰۴ میاد
 function parseId(value) {
   const id = Number.parseInt(value, 10);
   return Number.isInteger(id) && id > 0 && String(id) === String(value) ? id : null;
 }
 
-// ---------- لیست منابع ----------
 router.get(
   "/",
   asyncHandler(async (req, res) => {
@@ -91,12 +82,10 @@ router.get(
   })
 );
 
-// ---------- فرم آپلود (باید قبل از /:id تعریف بشه، وگرنه "new" به‌عنوان id خونده میشه) ----------
 router.get("/new", (req, res) => {
   res.render("teacher/sources/new", { pageTitle: "آپلود منبع جدید", error: null, formData: {} });
 });
 
-// ---------- ثبت منبع جدید ----------
 router.post(
   "/",
   asyncHandler(async (req, res) => {
@@ -121,7 +110,6 @@ router.post(
       return renderNewForm(res, "عنوان یا نام درس بیش از حد طولانی است.", req.body);
     }
 
-    // اعتبارسنجی خود محتوا، نه فقط پسوند
     const validContent = fileType === "pdf" ? await looksLikePdf(req.file.path) : await looksLikeText(req.file.path);
     if (!validContent) {
       await removeQuietly(req.file.path);
@@ -146,17 +134,16 @@ router.post(
       );
       sourceId = result.insertId;
     } catch (err) {
-      await removeQuietly(req.file.path); // فایل بی‌صاحب روی دیسک نمونه
+      await removeQuietly(req.file.path);
       throw err;
     }
 
-    enqueueProcessing(sourceId); // عمداً await نمی‌کنیم؛ پردازش پس‌زمینه‌ست
+    enqueueProcessing(sourceId);
     setFlash(req, "success", "فایل آپلود شد و پردازش آن شروع شد.");
     res.redirect("/teacher/sources");
   })
 );
 
-// ---------- جزئیات یک منبع + نمایش متن استخراج‌شده صفحه به صفحه ----------
 router.get(
   "/:id",
   asyncHandler(async (req, res, next) => {
@@ -214,7 +201,37 @@ router.get(
   })
 );
 
-// ---------- تولید سؤال با هوش مصنوعی از روی قطعات منبع آماده (فاز ۳) ----------
+// ---------- اجرای OCR برای منابع نیازمند OCR ----------
+router.post(
+  "/:id/ocr",
+  asyncHandler(async (req, res, next) => {
+    const id = parseId(req.params.id);
+    if (!id) return next();
+
+    const source = await findOwnedSource(id, req.session.user.id);
+    if (!source) return next();
+
+    if (source.status === "processing") {
+      setFlash(req, "warning", "این منبع در حال پردازش است؛ کمی صبر کنید.");
+      return res.redirect("/teacher/sources/" + id);
+    }
+
+    try {
+      const result = await runOcrOnSource(source.id);
+      if (result.stillNeedsOcr) {
+        setFlash(req, "warning", "متن کافی استخراج نشد؛ تنظیمات OCR یا فایل ورودی را بررسی کنید.");
+      } else {
+        setFlash(req, "success", `عملیات OCR انجام شد و منبع با ${result.charCount} کاراکتر در وضعیت «آماده» قرار گرفت.`);
+      }
+    } catch (err) {
+      console.error(`خطای OCR برای منبع ${source.id}:`, err);
+      setFlash(req, "error", err && err.message ? err.message : "اجرای OCR ناموفق بود.");
+    }
+
+    res.redirect("/teacher/sources/" + id);
+  })
+);
+
 router.post(
   "/:id/generate-questions",
   asyncHandler(async (req, res, next) => {
@@ -235,7 +252,6 @@ router.post(
       return res.redirect("/teacher/sources/" + id);
     }
 
-    // برای کنترل هزینه توکن و سرعت، در هر بار کلیک حداکثر ۳ قطعه اول پردازش می‌شوند
     const targetChunks = chunks.slice(0, 3);
     const perChunkCount = Math.min(Math.max(Number.parseInt(req.body.count, 10) || 2, 1), 4);
 
@@ -285,7 +301,6 @@ router.post(
   })
 );
 
-// ---------- تایید سؤال برای ورود به بانک سؤال ----------
 router.post(
   "/:id/questions/:questionId/approve",
   asyncHandler(async (req, res, next) => {
@@ -305,7 +320,6 @@ router.post(
   })
 );
 
-// ---------- رد سؤال تولیدشده ----------
 router.post(
   "/:id/questions/:questionId/reject",
   asyncHandler(async (req, res, next) => {
@@ -325,7 +339,6 @@ router.post(
   })
 );
 
-// ---------- حذف ----------
 router.post(
   "/:id/delete",
   asyncHandler(async (req, res, next) => {
@@ -335,7 +348,6 @@ router.post(
     const source = await findOwnedSource(id, req.session.user.id);
     if (!source) return next();
 
-    // صفحه‌های استخراج‌شده و قطعات/سؤالات با ON DELETE CASCADE خودکار پاک میشن
     await pool.query("DELETE FROM sources WHERE id = ? AND teacher_id = ?", [id, req.session.user.id]);
     await removeQuietly(path.join(config.uploadDir, path.basename(source.stored_filename)));
 
@@ -344,14 +356,12 @@ router.post(
   })
 );
 
-// ---------- پردازش مجدد (برای منبع ناموفق یا اسکن‌شده) ----------
 router.post(
   "/:id/reprocess",
   asyncHandler(async (req, res, next) => {
     const id = parseId(req.params.id);
     if (!id) return next();
 
-    // شرط status <> 'processing' جلوی اجرای دوبار همزمان رو می‌گیره
     const [result] = await pool.query(
       "UPDATE sources SET status = 'processing', error_message = NULL WHERE id = ? AND teacher_id = ? AND status <> 'processing'",
       [id, req.session.user.id]

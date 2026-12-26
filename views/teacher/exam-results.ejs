@@ -1,0 +1,75 @@
+<%- include('../partials/head') %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">گزارش نتایج آزمون: <%= exam.title %></h1>
+    <p class="page-subtitle">
+      <% if (exam.source_title) { %>منبع: <%= exam.source_title %> · <% } %>
+      مدت: <%= faNum(exam.duration_minutes) %> دقیقه ·
+      تعداد شرکت‌کنندگان: <%= faNum((attempts || []).length) %>
+    </p>
+  </div>
+  <div class="header-actions">
+    <a href="/teacher/exams/<%= exam.id %>" class="btn btn--ghost">مشاهده سؤالات آزمون</a>
+    <a href="/teacher" class="btn btn--ghost">بازگشت به داشبورد</a>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel__header">
+    <h2>تحلیل نقاط ضعف کلاس (سؤالات و صفحات پرتکرار غلط)</h2>
+  </div>
+
+  <% if (!weaknesses || weaknesses.length === 0) { %>
+    <p class="empty-state">هنوز پاسخ غلطی ثبت نشده یا آزمونی ثبت نهایی نشده است.</p>
+  <% } else { %>
+    <div class="question-list">
+      <% weaknesses.forEach(function (w, idx) { %>
+        <article class="question-card">
+          <div class="question-card__meta">
+            <span>مورد <%= faNum(idx + 1) %></span>
+            <span>· منبع: <strong><%= w.source_title %></strong></span>
+            <span>· <%= faNum(w.pageLabel) %></span>
+            <span>· تعداد پاسخ غلط: <strong><%= faNum(w.wrong_count) %></strong></span>
+          </div>
+          <p class="question-card__text"><%= w.question_text %></p>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
+</section>
+
+<section class="panel panel--table">
+  <div class="panel__header" style="padding: 8px 6px 12px;">
+    <h2>کارنامه شرکت‌کنندگان</h2>
+  </div>
+
+  <% if (!attempts || attempts.length === 0) { %>
+    <p class="empty-state">هنوز هیچ دانشجویی این آزمون را ثبت نهایی نکرده است.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>نام دانشجو</th>
+          <th>نام کاربری</th>
+          <th>پاسخ صحیح</th>
+          <th>نمره (درصد)</th>
+          <th>تاریخ ثبت</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% attempts.forEach(function (a) { %>
+          <tr>
+            <td><%= a.full_name %></td>
+            <td class="ltr-text"><%= a.username %></td>
+            <td><%= faNum(a.correct_count) %> از <%= faNum(a.total_count) %></td>
+            <td><strong><%= faNum(a.score_percent) %>٪</strong></td>
+            <td><%= a.submittedAtJalali %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<%- include('../partials/foot') %>

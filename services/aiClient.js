@@ -1,25 +1,13 @@
-// کلاینت ارتباط با هوش مصنوعی. با هر سرویسی کار می‌کنه که API سازگار با OpenAI
-// داشته باشه (AvalAI، لیارا، متیس، خود OpenAI و ...) چون فقط آدرس پایه و کلید
-// و اسم مدل از فایل .env خونده میشه. یعنی عوض کردن سرویس = عوض کردن چند خط .env.
-//
-// چند اصل که رعایت کردم:
-//  - زمان انتظار (timeout) داریم تا سایت پشت یه درخواست معلق نمونه
-//  - خطاهای موقتی (۴۲۹، ۵xx، قطعی شبکه) چندبار با فاصله تکرار میشن
-//  - اگه سرویس اصلی کلاً جواب نداد، میریم سراغ سرویس پشتیبان (اگه تنظیم شده باشه)
-//  - برای embedding هرگز سراغ سرویس دیگه نمیریم (توضیحش پایین‌تر هست)
-//  - کلید API هیچ‌وقت توی پیام خطا یا لاگ نمیاد
-
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 
 class AiError extends Error {
   constructor(message, details = {}) {
     super(message);
     this.name = "AiError";
-    Object.assign(this, details); // status, provider, retryable, retryAfterMs, detail, attempts, kind
+    Object.assign(this, details);
   }
 }
 
-// تنظیمات از .env: سرویس اصلی با پیشوند AI_ و سرویس پشتیبان (اختیاری) با AI2_
 function loadProviders(env = process.env) {
   const providers = [];
   for (const [prefix, label] of [["AI", "اصلی"], ["AI2", "پشتیبان"]]) {
@@ -31,7 +19,7 @@ function loadProviders(env = process.env) {
     try {
       host = new URL(baseUrl).hostname;
     } catch (err) {
-      // آدرس نامعتبر؛ همون رشته رو برای نمایش نگه می‌داریم و موقع درخواست خطا میده
+      // آدرس نامعتبر
     }
 
     providers.push({
@@ -40,7 +28,6 @@ function loadProviders(env = process.env) {
       apiKey,
       chatModel: (env[`${prefix}_CHAT_MODEL`] || "").trim(),
       embedModel: (env[`${prefix}_EMBED_MODEL`] || "").trim(),
-      // مدل مخصوص خوندن تصویر (OCR). اگه خالی باشه از همون مدل چت استفاده میشه
       visionModel: (env[`${prefix}_VISION_MODEL`] || "").trim(),
     });
   }
@@ -64,11 +51,10 @@ function parseRetryAfter(value) {
   return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds * 1000, 30000) : null;
 }
 
-// یک درخواست HTTP به یک سرویس، بدون تکرار. خطاها به AiError تبدیل میشن.
-async function callOnce(provider, path, { method = "GET", body, timeoutMs }) {
+async function callOnce(provider, apiPath, { method = "GET", body, timeoutMs }) {
   let res;
   try {
-    res = await fetch(provider.baseUrl + path, {
+    res = await fetch(provider.baseUrl + apiPath, {
       method,
       headers: {
         Authorization: `Bearer ${provider.apiKey}`,
@@ -92,7 +78,7 @@ async function callOnce(provider, path, { method = "GET", body, timeoutMs }) {
     try {
       detail = (await res.text()).slice(0, 300);
     } catch (err) {
-      // بدنه خطا قابل خوندن نبود؛ مهم نیست
+      // بدنه خطا قابل خواندن نبود
     }
     throw new AiError(`سرویس خطای HTTP ${res.status} داد.`, {
       provider: provider.name,
@@ -111,11 +97,10 @@ async function callOnce(provider, path, { method = "GET", body, timeoutMs }) {
   }
 }
 
-// درخواست با تکرار برای خطاهای موقتی (فاصله بین تلاش‌ها: ۱ ثانیه، ۲ ثانیه، ...)
-async function callWithRetries(provider, path, options, cfg) {
+async function callWithRetries(provider, apiPath, options, cfg) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await callOnce(provider, path, { ...options, timeoutMs: cfg.timeoutMs });
+      return await callOnce(provider, apiPath, { ...options, timeoutMs: cfg.timeoutMs });
     } catch (err) {
       err.attempts = attempt + 1;
       if (!(err instanceof AiError) || !err.retryable || attempt >= cfg.maxRetries) throw err;
@@ -135,8 +120,6 @@ function summarize(errors) {
   return errors.map((e) => `${e.provider || "؟"}: ${e.message}${e.detail ? " | " + e.detail : ""}`).join("\n");
 }
 
-// ---------- توابع روی «یک» سرویس مشخص (اسکریپت check-ai هم ازشون استفاده می‌کنه) ----------
-
 async function listModelsOn(provider, cfg = settings()) {
   const data = await callWithRetries(provider, "/models", {}, cfg);
   return ((data && data.data) || []).map((m) => m.id).filter(Boolean);
@@ -148,8 +131,6 @@ async function chatOn(provider, messages, { model, extraBody } = {}, cfg = setti
     throw new AiError("اسم مدل چت تنظیم نشده (AI_CHAT_MODEL).", { provider: provider.name, retryable: false, kind: "config" });
   }
 
-  // عمداً temperature و max_tokens نمی‌فرستیم: بعضی مدل‌های جدید فقط مقدار پیش‌فرض
-  // رو قبول می‌کنن و پارامتر دیگه خطا میده. اگه لازم شد از extraBody میدیم.
   const data = await callWithRetries(
     provider,
     "/chat/completions",
@@ -177,14 +158,10 @@ async function embedOn(provider, inputs, { model } = {}, cfg = settings()) {
   if (items.length !== list.length || items.some((i) => !Array.isArray(i.embedding))) {
     throw new AiError("پاسخ embedding با ورودی‌ها نمی‌خونه.", { provider: provider.name, retryable: false, kind: "bad-response" });
   }
-  // ترتیب نتیجه‌ها رو با index تضمین می‌کنیم
   const vectors = [...items].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map((i) => i.embedding);
   return { vectors, model: usedModel, provider: provider.name };
 }
 
-// ---------- توابع اصلی برای بقیه برنامه ----------
-
-// چت با زنجیره‌ی سرویس‌ها: اول اصلی، اگه کامل شکست خورد پشتیبان.
 async function chat(messages, options = {}) {
   const providers = loadProviders();
   if (providers.length === 0) throw noProviderError();
@@ -193,7 +170,6 @@ async function chat(messages, options = {}) {
   const errors = [];
   for (let i = 0; i < providers.length; i++) {
     try {
-      // اسم مدلِ پاس‌داده‌شده فقط برای سرویس اصلیه؛ اسم مدل‌ها بین سرویس‌ها فرق داره
       return await chatOn(providers[i], messages, i === 0 ? options : { extraBody: options.extraBody }, cfg);
     } catch (err) {
       errors.push(err);
@@ -209,34 +185,150 @@ async function chat(messages, options = {}) {
   });
 }
 
-// embedding فقط با سرویس اصلی. چرا بدون جایگزین؟ چون بردارهای دو مدل مختلف
-// با هم قابل مقایسه نیستن (بعد و فضای متفاوت)؛ اگه نصف متن‌ها با یه مدل و نصفش با
-// مدل دیگه embed بشه، جست‌وجوی معنایی خراب میشه. پس بهتره صریح خطا بدیم و بعداً دوباره امتحان کنیم.
 async function embed(inputs, options = {}) {
   const providers = loadProviders();
   if (providers.length === 0) throw noProviderError();
   return embedOn(providers[0], inputs, options, settings());
 }
 
-// استخراج آرایه JSON از متن پاسخ مدل حتی اگر داخل ```json ... ``` باشد
+async function recognizeTextFromImage(imageBuffer, mimeType = "image/png") {
+  const providers = loadProviders();
+  if (providers.length === 0) throw noProviderError();
+
+  const cfg = settings();
+  const base64 = Buffer.from(imageBuffer).toString("base64");
+  const dataUrl = `data:${mimeType};base64,${base64}`;
+
+  const messages = [
+    {
+      role: "system",
+      content:
+        "شما موتور دقیق OCR برای جزوه‌های آموزشی و درسی هستید. تمام متن فارسی، انگلیسی، اعداد و فرمول‌ها/نمادهای ریاضی تصویر را با دقت استخراج کنید. هیچ توضیح اضافی ننویسید و فقط متن استخراج‌شده را برگردانید.",
+    },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "متن و فرمول‌های این صفحه آموزشی را دقیقاً استخراج کن:" },
+        { type: "image_url", image_url: { url: dataUrl } },
+      ],
+    },
+  ];
+
+  const errors = [];
+  for (let i = 0; i < providers.length; i++) {
+    const prov = providers[i];
+    const targetModel = prov.visionModel || prov.chatModel;
+    if (!targetModel) {
+      errors.push(new AiError("مدل Vision یا Chat تنظیم نشده است.", { provider: prov.name, kind: "config" }));
+      continue;
+    }
+    try {
+      const res = await chatOn(prov, messages, { model: targetModel, extraBody: optionsExtra(i) }, cfg);
+      return { text: res.text, model: res.model, provider: res.provider };
+    } catch (err) {
+      errors.push(err);
+    }
+  }
+
+  throw new AiError("استخراج OCR با هوش مصنوعی ناموفق بود:\n" + summarize(errors), {
+    retryable: false,
+    kind: "all-failed",
+    errors,
+  });
+}
+
+function optionsExtra() {
+  return {};
+}
+
+function isFormulaHeavySubject(courseName = "", sourceTitle = "") {
+  const combined = `${courseName} ${sourceTitle}`.toLowerCase();
+  return /ریاضی|گسسته|منطق|گراف|ترکیبیات|جبر|احتمال|آمار|discrete|math|logic|graph|formula|proof/.test(combined);
+}
+
+function repairJsonEscapes(text) {
+  let out = "";
+  let inString = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+
+    if (!inString) {
+      if (ch === '"') inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = false;
+      out += ch;
+      continue;
+    }
+
+    if (ch === "\\") {
+      const next = text[i + 1];
+      if (next === undefined) {
+        out += "\\\\";
+        continue;
+      }
+      if (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6))) {
+        out += text.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      if (['"', "\\", "/", "b", "f", "n", "r", "t"].includes(next)) {
+        out += "\\" + next;
+        i += 1;
+        continue;
+      }
+      out += "\\\\" + next;
+      i += 1;
+      continue;
+    }
+
+    const code = ch.charCodeAt(0);
+    if (code < 0x20) {
+      if (ch === "\n") out += "\\n";
+      else if (ch === "\r") out += "\\r";
+      else if (ch === "\t") out += "\\t";
+      else out += " ";
+      continue;
+    }
+
+    out += ch;
+  }
+
+  return out.replace(/,\s*([\]}])/g, "$1");
+}
+
+function parseJsonFlexible(candidate) {
+  try {
+    return JSON.parse(candidate);
+  } catch (err) {
+    return JSON.parse(repairJsonEscapes(candidate));
+  }
+}
+
 function extractJsonArray(rawText) {
-  const trimmed = String(rawText || "").trim();
+  const trimmed = String(rawText || "")
+    .replace(/^\uFEFF/, "")
+    .trim();
   const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fencedMatch ? fencedMatch[1].trim() : trimmed;
 
   try {
-    const parsed = JSON.parse(candidate);
+    const parsed = parseJsonFlexible(candidate);
     if (Array.isArray(parsed)) return parsed;
     if (parsed && Array.isArray(parsed.questions)) return parsed.questions;
   } catch (err) {
-    // تلاش دوم برای پیدا کردن محدوده [...]
+    // تلاش دوم
   }
 
   const start = candidate.indexOf("[");
   const end = candidate.lastIndexOf("]");
   if (start !== -1 && end > start) {
     const sliced = candidate.slice(start, end + 1);
-    const parsed = JSON.parse(sliced);
+    const parsed = parseJsonFlexible(sliced);
     if (Array.isArray(parsed)) return parsed;
   }
 
@@ -247,7 +339,6 @@ function extractJsonArray(rawText) {
   });
 }
 
-// تولید سؤال چندگزینه‌ای دقیقاً بر اساس متن یک قطعه از جزوه
 async function generateQuestionsFromChunk({
   chunkText,
   courseName = "",
@@ -257,10 +348,18 @@ async function generateQuestionsFromChunk({
   count = 3,
 }) {
   const safeCount = Math.min(Math.max(Number(count) || 3, 1), 6);
+  const formulaHint = isFormulaHeavySubject(courseName, sourceTitle)
+    ? [
+        "این درس ماهیت فرمول‌دار، منطقی یا تحلیلی دارد؛ نمادها، روابط، مجموعه‌ها، گزاره‌ها یا گام‌های استدلال را با نهایت دقت و شفافیت بنویس و گزینه‌های انحرافی را طوری طراحی کن که خطاهای رایج مفهومی را بسنجند.",
+        "در بخش explanation دلیل علمی/محاسباتی درست بودن گزینه صحیح را به‌صورت کوتاه و دقیق توضیح بده.",
+      ].join("\n")
+    : "گزینه‌ها هم‌سطح، روشن و بدون ابهام باشند و explanation کوتاه و مفید ارائه شود.";
+
   const systemPrompt = [
     "شما طراح سؤال آزمون دانشگاهی هستید.",
     "فقط و فقط بر اساس متن داده‌شده سؤال چندگزینه‌ای (۴ گزینه‌ای) به زبان فارسی استاندارد طرح کنید.",
     "هیچ اطلاعات بیرونی یا حدسی که در متن نیست وارد نکنید.",
+    formulaHint,
     "پاسخ را دقیقاً و فقط به صورت یک آرایه JSON معتبر بدون متن اضافی برگردانید.",
     'ساختار هر عنصر آرایه باید دقیقاً این کلیدها را داشته باشد: {"question_text":"...","options":["...","...","...","..."],"correct_index":0,"explanation":"...","source_page":1}',
     "مقدار correct_index باید عددی بین 0 تا 3 باشد.",
@@ -330,5 +429,6 @@ module.exports = {
   embedOn,
   chat,
   embed,
+  recognizeTextFromImage,
   generateQuestionsFromChunk,
 };

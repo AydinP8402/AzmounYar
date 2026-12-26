@@ -6,17 +6,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#7c5cff" />
   <title><%= title %> · آزمون‌یار</title>
+  <link rel="icon" type="image/png" href="/images/logo.png" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
   <% if (typeof currentUser !== "undefined" && currentUser) { %>
   <header class="topbar">
     <div class="topbar__brand">
-      <span class="topbar__logo">◆</span>
-      <a href="/">آزمون‌یار</a>
+      <button
+        type="button"
+        id="hamburgerBtn"
+        class="hamburger-btn"
+        aria-label="باز کردن منوی ناوبری"
+        aria-expanded="false"
+        aria-controls="roleDrawer"
+      >
+        <span></span><span></span><span></span>
+      </button>
+      <a href="/" class="topbar__brand-link">
+        <img src="/images/logo.png" alt="لوگو آزمون‌یار" class="topbar__logo-img" />
+        <span>آزمون‌یار</span>
+      </a>
     </div>
-    <nav class="topbar__nav">
+
+    <nav class="topbar__nav" aria-label="ناوبری سریع">
       <% if (currentUser.role === "admin") { %>
         <a href="/admin">داشبورد ادمین</a>
       <% } else if (currentUser.role === "teacher") { %>
@@ -26,18 +42,32 @@
         <a href="/student">داشبورد دانشجو</a>
       <% } %>
     </nav>
+
     <div class="topbar__user">
-      <span><%= currentUser.fullName || currentUser.username %></span>
+      <span class="topbar__username"><%= currentUser.fullName || currentUser.username %></span>
       <span class="role-badge role-badge--<%= currentUser.role %>">
         <%= currentUser.role === "admin" ? "ادمین" : currentUser.role === "teacher" ? "استاد" : "دانشجو" %>
       </span>
       <form action="/logout" method="POST">
-        <button type="submit" class="btn btn--ghost">خروج</button>
+        <button type="submit" class="btn btn--ghost btn--sm">خروج</button>
       </form>
     </div>
   </header>
+
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="roleDrawer" class="role-drawer" data-role="<%= currentUser.role %>" aria-hidden="true">
+    <div class="drawer-header">
+      <div class="topbar__brand">
+        <img src="/images/logo.png" alt="لوگو آزمون‌یار" class="topbar__logo-img" />
+        <span>منوی آزمون‌یار</span>
+      </div>
+      <button type="button" id="closeDrawerBtn" class="btn btn--ghost btn--sm" aria-label="بستن منو">✕</button>
+    </div>
+    <nav id="roleNavList" class="drawer-nav" aria-label="منوی نقش"></nav>
+  </aside>
   <% } %>
-  <main class="page">
+
+  <main class="page anim-enter">
   <% if (typeof flash !== "undefined" && flash) { %>
     <div class="alert alert--<%= flash.type %>"><%= flash.text %></div>
   <% } %>

@@ -24,6 +24,25 @@
 
 <section class="panel">
   <div class="panel__header">
+    <h2>درس‌های اختصاص‌یافته به من (<%= faNum((assignedCourses || []).length) %>)</h2>
+  </div>
+  <% if (!assignedCourses || assignedCourses.length === 0) { %>
+    <p class="empty-state">هنوز درسی توسط ادمین به شما منتصب نشده است.</p>
+  <% } else { %>
+    <div class="exam-list">
+      <% assignedCourses.forEach(function(c) { %>
+        <div class="exam-card">
+          <strong><%= c.title %></strong>
+          <% if (c.code) { %><span class="ltr-text">· کد: <%= c.code %></span><% } %>
+          <span>· تعداد دانشجویان: <%= faNum(c.student_count || 0) %></span>
+        </div>
+      <% }) %>
+    </div>
+  <% } %>
+</section>
+
+<section class="panel">
+  <div class="panel__header">
     <h2>منابع آموزشی من</h2>
     <a href="/teacher/sources/new" class="btn btn--primary">+ آپلود منبع جدید</a>
   </div>
@@ -34,7 +53,7 @@
   <% } %>
 </section>
 
-<section class="panel">
+<section class="panel" id="manual-question">
   <div class="panel__header">
     <h2>افزودن دستی سؤال به بانک سؤالات (متنی یا تصویری)</h2>
   </div>
@@ -119,7 +138,7 @@
   </form>
 </section>
 
-<section class="panel">
+<section class="panel" id="create-exam">
   <div class="panel__header">
     <h2>ساخت آزمون جدید از بانک سؤالات تأییدشده</h2>
   </div>
@@ -141,6 +160,16 @@
         required
         placeholder="مثلاً: میان‌ترم ریاضیات گسسته"
       />
+    </div>
+
+    <div class="form-field">
+      <label for="course_id">درس مربوطه (اختیاری)</label>
+      <select id="course_id" name="course_id">
+        <option value="">بدون درس مشخص (عمومی)</option>
+        <% (assignedCourses || []).forEach(function(c) { %>
+          <option value="<%= c.id %>"><%= c.title %><% if (c.code) { %> (<%= c.code %>)<% } %></option>
+        <% }) %>
+      </select>
     </div>
 
     <div class="form-field">
@@ -207,24 +236,43 @@
   </form>
 
   <% if (examsList && examsList.length) { %>
-    <div class="exam-list" style="margin-top: 1rem;">
+    <div class="exam-list" style="margin-top: 1.25rem; display: grid; gap: 12px;">
       <% examsList.forEach(function(ex) { %>
-        <div class="exam-card">
-          <strong><%= ex.title %></strong>
-          <span>· تعداد سؤال: <%= faNum(ex.question_count || 0) %></span>
-          <span>· مدت: <%= faNum(ex.duration_minutes || 15) %> دقیقه</span>
-          <span>· شروع: <%= ex.startsAtJalali %></span>
-          <span>· پایان: <%= ex.endsAtJalali %></span>
-          <% if (ex.source_title) { %>
-            <span>· منبع: <%= ex.source_title %></span>
-          <% } %>
+        <div class="exam-card" style="padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+            <div>
+              <strong><%= ex.title %></strong>
+              <span class="badge <%= ex.is_active ? 'badge--ready' : 'badge--failed' %>" style="margin-right: 6px;">
+                <%= ex.is_active ? "فعال" : "غیرفعال" %>
+              </span>
+            </div>
+            <div class="header-actions">
+              <a href="/teacher/exams/<%= ex.id %>" class="btn btn--ghost btn--sm">مشاهده سؤالات</a>
+              <a href="/teacher/exams/<%= ex.id %>/results" class="btn btn--primary btn--sm">نتایج و نقاط ضعف</a>
+              <form method="POST" action="/teacher/exams/<%= ex.id %>/toggle" style="display: inline;">
+                <button type="submit" class="btn btn--ghost btn--sm">
+                  <%= ex.is_active ? "غیرفعال کن" : "فعال کن" %>
+                </button>
+              </form>
+            </div>
+          </div>
+          <div style="margin-top: 8px; font-size: 0.85rem; color: var(--text-dim);">
+            <% if (ex.course_title) { %><span>درس: <strong><%= ex.course_title %></strong> · </span><% } %>
+            <span>تعداد سؤال: <%= faNum(ex.question_count || 0) %></span>
+            <span>· مدت: <%= faNum(ex.duration_minutes || 15) %> دقیقه</span>
+            <span>· شروع: <%= ex.startsAtJalali %></span>
+            <span>· پایان: <%= ex.endsAtJalali %></span>
+            <% if (ex.source_title) { %>
+              <span>· منبع: <%= ex.source_title %></span>
+            <% } %>
+          </div>
         </div>
       <% }) %>
     </div>
   <% } %>
 </section>
 
-<section class="panel">
+<section class="panel" id="question-bank">
   <div class="panel__header">
     <h2>بانک سؤالات من (<%= faNum(approvedQuestions.length) %>)</h2>
   </div>

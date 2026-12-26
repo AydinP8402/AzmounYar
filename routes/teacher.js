@@ -28,7 +28,7 @@ const questionUpload = multer({
       cb(null, `${Date.now()}-${rand}${safeExt}`);
     },
   }),
-  limits: { fileSize: 5 * 1024 * 1024 }, // حداکثر ۵ مگابایت برای هر تصویر
+  limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
     if (!allowedImageMimes.has(file.mimetype)) {
       return cb(new Error("فقط فایل‌های تصویری (JPG, PNG, WEBP, GIF) مجاز هستند."));
@@ -36,6 +36,11 @@ const questionUpload = multer({
     cb(null, true);
   },
 });
+
+function parseId(value) {
+  const id = Number.parseInt(value, 10);
+  return Number.isInteger(id) && id > 0 && String(id) === String(value) ? id : null;
+}
 
 function parseJsonArray(rawVal) {
   if (Array.isArray(rawVal)) return rawVal;
@@ -57,6 +62,24 @@ async function loadTeacherDashboardData(teacherId) {
   for (const row of rows) {
     stats[row.status] = Number(row.count);
     stats.total += Number(row.count);
+  }
+
+  let assignedCourses = [];
+  try {
+    const [cRows] = await pool.query(
+      `SELECT c.id, c.code, c.title, c.description,
+              COUNT(DISTINCT ce.student_id) AS student_count
+         FROM course_teachers ct
+         JOIN courses c ON c.id = ct.course_id
+         LEFT JOIN course_enrollments ce ON ce.course_id = c.id
+        WHERE ct.teacher_id = ? AND c.is_active = 1
+        GROUP BY c.id
+        ORDER BY c.title ASC`,
+      [teacherId]
+    );
+    assignedCourses = cRows;
+  } catch (err) {
+    assignedCourses = [];
   }
 
   const [approvedRows] = await pool.query(
@@ -85,10 +108,12 @@ async function loadTeacherDashboardData(teacherId) {
   let examsList = [];
   try {
     const [examRows] = await pool.query(
-      `SELECT e.id, e.title, e.starts_at, e.ends_at, e.duration_minutes, e.is_active,
-              e.created_at, s.title AS source_title, COUNT(eq.id) AS question_count
+      `SELECT e.id, e.title, e.course_id, e.starts_at, e.ends_at, e.duration_minutes, e.is_active,
+              e.created_at, s.title AS source_title, c.title AS course_title,
+              COUNT(DISTINCT eq.id) AS question_count
          FROM exams e
          LEFT JOIN sources s ON s.id = e.source_id
+         LEFT JOIN courses c ON c.id = e.course_id
          LEFT JOIN exam_questions eq ON eq.exam_id = e.id
         WHERE e.teacher_id = ?
         GROUP BY e.id
@@ -106,6 +131,7 @@ async function loadTeacherDashboardData(teacherId) {
 
   return {
     stats,
+    assignedCourses,
     approvedQuestions,
     sourcesList,
     examsList,
@@ -180,7 +206,7 @@ router.post(
     const correctIndex = Number(req.body.correct_index);
     const explanation = String(req.body.explanation || "").trim() || null;
     const sourceIdRaw = String(req.body.source_id || "").trim();
-    const sourceId = sourceIdRaw ? Number(sourceIdRaw) : null;
+    const sourceId = sourceIdRaw ? parseId(sourceIdRaw) : null;
     const sourcePageRaw = String(req.body.source_page || "").trim();
     const sourcePage = sourcePageRaw ? Math.max(1, Number(sourcePageRaw)) : null;
 
@@ -231,12 +257,13 @@ router.post(
   })
 );
 
-// ساخت آزمون از سؤالات تأییدشده
+// ساخت آزمون از سؤالات تأییدشده (با پشتیبانی از درس منتصب‌شده)
 router.post(
   "/exams",
   asyncHandler(async (req, res) => {
     const teacherId = req.session.user.id;
     const title = String(req.body.title || "").trim();
+    const courseIdRaw = String(req.body.course_id || "").trim();
     const sourceIdRaw = String(req.body.source_id || "").trim();
     const questionCount = Math.min(Math.max(Number(req.body.question_count) || 5, 1), 50);
     const durationMinutes = Math.min(Math.max(Number(req.body.duration_minutes) || 15, 1), 300);
@@ -251,6 +278,38 @@ router.post(
         manualError: null,
         manualSuccess: null,
       });
+    }
+
+    let courseId = null;
+    if (courseIdRaw) {
+      courseId = parseId(courseIdRaw);
+      if (!courseId) {
+        const data = await loadTeacherDashboardData(teacherId);
+        return res.status(400).render("teacher/dashboard", {
+          pageTitle: "داشبورد استاد",
+          ...data,
+          examError: "درس انتخاب‌شده نامعتبر است.",
+          examSuccess: null,
+          manualError: null,
+          manualSuccess: null,
+        });
+      }
+
+      const [assignedRows] = await pool.query(
+        "SELECT id FROM course_teachers WHERE course_id = ? AND teacher_id = ?",
+        [courseId, teacherId]
+      );
+      if (assignedRows.length === 0) {
+        const data = await loadTeacherDashboardData(teacherId);
+        return res.status(403).render("teacher/dashboard", {
+          pageTitle: "داشبورد استاد",
+          ...data,
+          examError: "شما به این درس منتصب نشده‌اید؛ از ادمین درخواست انتساب بدهید.",
+          examSuccess: null,
+          manualError: null,
+          manualSuccess: null,
+        });
+      }
     }
 
     let startsAt = null;
@@ -288,9 +347,11 @@ router.post(
     const params = [teacherId];
 
     if (sourceIdRaw) {
-      sourceId = Number(sourceIdRaw);
-      sql += " AND source_id = ?";
-      params.push(sourceId);
+      sourceId = parseId(sourceIdRaw);
+      if (sourceId) {
+        sql += " AND source_id = ?";
+        params.push(sourceId);
+      }
     }
 
     sql += " ORDER BY RAND() LIMIT ?";
@@ -311,9 +372,9 @@ router.post(
     }
 
     const [examResult] = await pool.query(
-      `INSERT INTO exams (teacher_id, source_id, title, starts_at, ends_at, duration_minutes, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`,
-      [teacherId, sourceId || null, title, startsAt, endsAt, durationMinutes]
+      `INSERT INTO exams (teacher_id, course_id, source_id, title, starts_at, ends_at, duration_minutes, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      [teacherId, courseId, sourceId || null, title, startsAt, endsAt, durationMinutes]
     );
 
     const examId = examResult.insertId;
@@ -325,6 +386,143 @@ router.post(
     }
 
     res.redirect("/teacher?created=1");
+  })
+);
+
+// تغییر وضعیت فعال/غیرفعال بودن آزمون
+router.post(
+  "/exams/:id/toggle",
+  asyncHandler(async (req, res, next) => {
+    const examId = parseId(req.params.id);
+    if (!examId) return next();
+
+    await pool.query(
+      "UPDATE exams SET is_active = IF(is_active = 1, 0, 1) WHERE id = ? AND teacher_id = ?",
+      [examId, req.session.user.id]
+    );
+    res.redirect("/teacher");
+  })
+);
+
+// مشاهده سؤالات انتخاب‌شده در یک آزمون خاص
+router.get(
+  "/exams/:id",
+  asyncHandler(async (req, res, next) => {
+    const examId = parseId(req.params.id);
+    if (!examId) return next();
+
+    const [[exam]] = await pool.query(
+      `SELECT e.id, e.title, e.starts_at, e.ends_at, e.duration_minutes, e.is_active,
+              e.created_at, s.title AS source_title, c.title AS course_title
+         FROM exams e
+         LEFT JOIN sources s ON s.id = e.source_id
+         LEFT JOIN courses c ON c.id = e.course_id
+        WHERE e.id = ? AND e.teacher_id = ?`,
+      [examId, req.session.user.id]
+    );
+
+    if (!exam) return next();
+
+    const [qRows] = await pool.query(
+      `SELECT q.id, q.question_text, q.question_image, q.options_json,
+              q.option_images_json, q.correct_index, q.explanation, q.source_page,
+              eq.question_order, s.title AS source_title
+         FROM exam_questions eq
+         JOIN generated_questions q ON q.id = eq.question_id
+         LEFT JOIN sources s ON s.id = q.source_id
+        WHERE eq.exam_id = ?
+        ORDER BY eq.question_order ASC, q.id ASC`,
+      [examId]
+    );
+
+    const questions = qRows.map((q) => ({
+      ...q,
+      options: parseJsonArray(q.options_json),
+      optionImages: parseJsonArray(q.option_images_json),
+    }));
+
+    res.render("teacher/exam-questions", {
+      pageTitle: `سؤالات آزمون: ${exam.title}`,
+      exam: {
+        ...exam,
+        startsAtJalali: exam.starts_at ? formatJalaliDateTime(exam.starts_at) : "بلافاصله",
+        endsAtJalali: exam.ends_at ? formatJalaliDateTime(exam.ends_at) : "بدون مهلت پایان",
+      },
+      questions,
+    });
+  })
+);
+
+// گزارش نتایج و تحلیل نقاط ضعف آزمون برای استاد
+router.get(
+  "/exams/:id/results",
+  asyncHandler(async (req, res, next) => {
+    const examId = parseId(req.params.id);
+    if (!examId) return next();
+
+    const [[exam]] = await pool.query(
+      `SELECT e.id, e.title, e.starts_at, e.ends_at, e.duration_minutes, e.is_active,
+              s.title AS source_title, c.title AS course_title
+         FROM exams e
+         LEFT JOIN sources s ON s.id = e.source_id
+         LEFT JOIN courses c ON c.id = e.course_id
+        WHERE e.id = ? AND e.teacher_id = ?`,
+      [examId, req.session.user.id]
+    );
+
+    if (!exam) return next();
+
+    let attempts = [];
+    let weaknesses = [];
+
+    try {
+      const [attemptRows] = await pool.query(
+        `SELECT a.id, a.student_id, a.score_percent, a.correct_count, a.total_count,
+                a.submitted_at, u.full_name, u.username
+           FROM exam_attempts a
+           JOIN users u ON u.id = a.student_id
+          WHERE a.exam_id = ? AND a.submitted_at IS NOT NULL
+          ORDER BY a.score_percent DESC, a.submitted_at DESC`,
+        [examId]
+      );
+      attempts = attemptRows.map((row) => ({
+        ...row,
+        submittedAtJalali: row.submitted_at ? formatJalaliDateTime(row.submitted_at) : "—",
+      }));
+
+      const [wrongRows] = await pool.query(
+        `SELECT q.id AS question_id, q.question_text, q.source_page,
+                COALESCE(s.title, 'بدون منبع مشخص') AS source_title,
+                COUNT(*) AS wrong_count
+           FROM exam_answers ans
+           JOIN exam_attempts att ON att.id = ans.attempt_id
+           JOIN generated_questions q ON q.id = ans.question_id
+           LEFT JOIN sources s ON s.id = q.source_id
+          WHERE att.exam_id = ? AND att.submitted_at IS NOT NULL AND ans.is_correct = 0
+          GROUP BY q.id, q.question_text, q.source_page, s.title
+          ORDER BY wrong_count DESC, q.id ASC`,
+        [examId]
+      );
+
+      weaknesses = wrongRows.map((w) => ({
+        ...w,
+        pageLabel: w.source_page ? `صفحه ${w.source_page}` : "صفحه نامشخص",
+      }));
+    } catch (err) {
+      attempts = [];
+      weaknesses = [];
+    }
+
+    res.render("teacher/exam-results", {
+      pageTitle: `نتایج آزمون: ${exam.title}`,
+      exam: {
+        ...exam,
+        startsAtJalali: exam.starts_at ? formatJalaliDateTime(exam.starts_at) : "بلافاصله",
+        endsAtJalali: exam.ends_at ? formatJalaliDateTime(exam.ends_at) : "بدون مهلت پایان",
+      },
+      attempts,
+      weaknesses,
+    });
   })
 );
 

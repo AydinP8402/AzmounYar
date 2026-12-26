@@ -17,6 +17,39 @@ function parseJsonArray(rawVal) {
   }
 }
 
+async function hasCourseSchema() {
+  try {
+    const [cols] = await pool.query(
+      `SELECT COUNT(*) AS cnt
+         FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'exams'
+          AND COLUMN_NAME = 'course_id'`
+    );
+    const [tbls] = await pool.query(
+      `SELECT COUNT(*) AS cnt
+         FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = 'course_enrollments'`
+    );
+    return Number(cols[0] && cols[0].cnt) > 0 && Number(tbls[0] && tbls[0].cnt) > 0;
+  } catch (err) {
+    return false;
+  }
+}
+
+async function isStudentEnrolledInCourse(studentId, courseId) {
+  if (!courseId) return true;
+  const schemaReady = await hasCourseSchema();
+  if (!schemaReady) return true;
+
+  const [rows] = await pool.query(
+    "SELECT id FROM course_enrollments WHERE course_id = ? AND student_id = ? LIMIT 1",
+    [courseId, studentId]
+  );
+  return rows.length > 0;
+}
+
 function getExamAvailability(exam, now = new Date()) {
   const startsAt = exam.starts_at ? new Date(exam.starts_at) : null;
   const endsAt = exam.ends_at ? new Date(exam.ends_at) : null;
@@ -37,24 +70,57 @@ router.get(
     let approvedQuestionsCount = 0;
     let availableExams = [];
     let resultsHistory = [];
+    let enrolledCourses = [];
 
     try {
+      const courseSchemaReady = await hasCourseSchema();
+
+      if (courseSchemaReady) {
+        const [courseRows] = await pool.query(
+          `SELECT c.id, c.code, c.title, c.description
+             FROM course_enrollments ce
+             INNER JOIN courses c ON c.id = ce.course_id
+            WHERE ce.student_id = ? AND c.is_active = 1
+            ORDER BY c.title ASC`,
+          [studentId]
+        );
+        enrolledCourses = courseRows;
+      }
+
       const [qRows] = await pool.query(
         "SELECT COUNT(*) AS count FROM generated_questions WHERE status = 'approved'"
       );
       approvedQuestionsCount = Number((qRows[0] && qRows[0].count) || 0);
 
       const now = new Date();
-      const [examRows] = await pool.query(
-        `SELECT e.id, e.title, e.starts_at, e.ends_at, e.duration_minutes, e.created_at,
-                s.title AS source_title, COUNT(eq.id) AS questionCount
-           FROM exams e
-           LEFT JOIN sources s ON s.id = e.source_id
-           LEFT JOIN exam_questions eq ON eq.exam_id = e.id
-          WHERE e.is_active = 1
-          GROUP BY e.id
-          ORDER BY e.id DESC`
-      );
+      const examSql = courseSchemaReady
+        ? `SELECT e.id, e.title, e.course_id, e.starts_at, e.ends_at, e.duration_minutes, e.created_at,
+                  s.title AS source_title, c.title AS course_title, COUNT(DISTINCT eq.id) AS questionCount
+             FROM exams e
+             LEFT JOIN sources s ON s.id = e.source_id
+             LEFT JOIN courses c ON c.id = e.course_id
+             LEFT JOIN exam_questions eq ON eq.exam_id = e.id
+            WHERE e.is_active = 1
+              AND (
+                e.course_id IS NULL
+                OR EXISTS (
+                  SELECT 1 FROM course_enrollments ce
+                   WHERE ce.course_id = e.course_id AND ce.student_id = ?
+                )
+              )
+            GROUP BY e.id
+            ORDER BY e.id DESC`
+        : `SELECT e.id, e.title, NULL AS course_id, e.starts_at, e.ends_at, e.duration_minutes, e.created_at,
+                  s.title AS source_title, NULL AS course_title, COUNT(DISTINCT eq.id) AS questionCount
+             FROM exams e
+             LEFT JOIN sources s ON s.id = e.source_id
+             LEFT JOIN exam_questions eq ON eq.exam_id = e.id
+            WHERE e.is_active = 1
+            GROUP BY e.id
+            ORDER BY e.id DESC`;
+
+      const examParams = courseSchemaReady ? [studentId] : [];
+      const [examRows] = await pool.query(examSql, examParams);
 
       availableExams = examRows.map((exam) => {
         const availability = getExamAvailability(exam, now);
@@ -81,12 +147,14 @@ router.get(
         submittedAtJalali: formatJalaliDateTime(item.submitted_at),
       }));
     } catch (err) {
+      console.error("خطا در بارگذاری داشبورد دانشجو:", err);
       availableExams = [];
       resultsHistory = [];
     }
 
     res.render("student/dashboard", {
       pageTitle: "داشبورد دانشجو",
+      enrolledCourses,
       approvedQuestionsCount,
       availableExams,
       resultsHistory,
@@ -101,16 +169,30 @@ router.get(
     const studentId = req.session.user.id;
     if (!examId) return res.status(400).send("شناسه آزمون نامعتبر است.");
 
+    const courseSchemaReady = await hasCourseSchema();
     const [exams] = await pool.query(
-      `SELECT e.id, e.title, e.starts_at, e.ends_at, e.duration_minutes, s.title AS source_title
-         FROM exams e
-         LEFT JOIN sources s ON s.id = e.source_id
-        WHERE e.id = ? AND e.is_active = 1`,
+      courseSchemaReady
+        ? `SELECT e.id, e.title, e.course_id, e.starts_at, e.ends_at, e.duration_minutes,
+                  s.title AS source_title, c.title AS course_title
+             FROM exams e
+             LEFT JOIN sources s ON s.id = e.source_id
+             LEFT JOIN courses c ON c.id = e.course_id
+            WHERE e.id = ? AND e.is_active = 1`
+        : `SELECT e.id, e.title, NULL AS course_id, e.starts_at, e.ends_at, e.duration_minutes,
+                  s.title AS source_title, NULL AS course_title
+             FROM exams e
+             LEFT JOIN sources s ON s.id = e.source_id
+            WHERE e.id = ? AND e.is_active = 1`,
       [examId]
     );
     if (!exams.length) return res.status(404).send("آزمون پیدا نشد.");
 
     const exam = exams[0];
+    const enrolled = await isStudentEnrolledInCourse(studentId, exam.course_id);
+    if (!enrolled) {
+      return res.status(403).send("شما در درس مربوط به این آزمون ثبت‌نام نشده‌اید.");
+    }
+
     const now = new Date();
     const availability = getExamAvailability(exam, now);
     if (!availability.canEnter) {
@@ -154,7 +236,6 @@ router.get(
       Math.floor((effectiveDeadline.getTime() - now.getTime()) / 1000)
     );
 
-    // عمداً correct_index و explanation را انتخاب نمی‌کنیم تا در حین آزمون لو نروند
     const [questionRows] = await pool.query(
       `SELECT q.id, q.question_text, q.question_image, q.options_json, q.option_images_json,
               q.source_page, s.title AS source_title
@@ -195,11 +276,19 @@ router.post(
     const attemptIdFromForm = Number(req.body.attempt_id || 0);
     if (!examId) return res.status(400).send("شناسه آزمون نامعتبر است.");
 
+    const courseSchemaReady = await hasCourseSchema();
     const [exams] = await pool.query(
-      "SELECT id, starts_at, ends_at, duration_minutes FROM exams WHERE id = ? AND is_active = 1",
+      courseSchemaReady
+        ? "SELECT id, course_id, starts_at, ends_at, duration_minutes FROM exams WHERE id = ? AND is_active = 1"
+        : "SELECT id, NULL AS course_id, starts_at, ends_at, duration_minutes FROM exams WHERE id = ? AND is_active = 1",
       [examId]
     );
     if (!exams.length) return res.status(404).send("آزمون پیدا نشد.");
+
+    const enrolled = await isStudentEnrolledInCourse(studentId, exams[0].course_id);
+    if (!enrolled) {
+      return res.status(403).send("شما مجاز به ثبت پاسخ در این آزمون نیستید.");
+    }
 
     const [questionRows] = await pool.query(
       `SELECT q.id, q.correct_index

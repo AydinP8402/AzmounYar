@@ -1,0 +1,77 @@
+<%- include('../partials/head') %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">سؤالات آزمون: <%= exam.title %></h1>
+    <p class="page-subtitle">
+      <% if (exam.source_title) { %>منبع: <%= exam.source_title %> · <% } %>
+      مدت: <%= faNum(exam.duration_minutes) %> دقیقه ·
+      شروع: <%= exam.startsAtJalali %> ·
+      پایان: <%= exam.endsAtJalali %>
+    </p>
+  </div>
+  <div class="header-actions">
+    <a href="/teacher/exams/<%= exam.id %>/results" class="btn btn--primary">گزارش نتایج و نقاط ضعف</a>
+    <form method="POST" action="/teacher/exams/<%= exam.id %>/toggle">
+      <button type="submit" class="btn btn--ghost">
+        <%= exam.is_active ? "غیرفعال کردن آزمون" : "فعال کردن آزمون" %>
+      </button>
+    </form>
+    <a href="/teacher" class="btn btn--ghost">بازگشت به داشبورد</a>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel__header">
+    <h2>فهرست سؤالات انتخاب‌شده (<%= faNum(questions.length) %>)</h2>
+    <span class="badge <%= exam.is_active ? 'badge--ready' : 'badge--failed' %>">
+      <%= exam.is_active ? "فعال" : "غیرفعال" %>
+    </span>
+  </div>
+
+  <% if (!questions || questions.length === 0) { %>
+    <p class="empty-state">هیچ سؤالی در این آزمون ثبت نشده است.</p>
+  <% } else { %>
+    <div class="question-list">
+      <% questions.forEach(function (q, idx) { %>
+        <article class="question-card">
+          <div class="question-card__meta">
+            <span>سؤال <%= faNum(idx + 1) %></span>
+            <% if (q.source_title) { %><span>· منبع: <%= q.source_title %></span><% } %>
+            <% if (q.source_page) { %><span>· صفحه <%= faNum(q.source_page) %></span><% } %>
+          </div>
+
+          <p class="question-card__text"><strong><%= q.question_text %></strong></p>
+
+          <% if (q.question_image) { %>
+            <div style="margin: 0.5rem 0;">
+              <img src="<%= q.question_image %>" alt="تصویر سؤال" style="max-width: 100%; max-height: 280px; border-radius: 8px;" />
+            </div>
+          <% } %>
+
+          <% if (Array.isArray(q.options) && q.options.length > 0) { %>
+            <ul class="question-card__options">
+              <% q.options.forEach(function (opt, optIdx) { %>
+                <li>
+                  <%= faNum(optIdx + 1) %>) <%= opt %>
+                  <% if (optIdx === Number(q.correct_index)) { %><strong>[پاسخ صحیح]</strong><% } %>
+                  <% if (q.optionImages && q.optionImages[optIdx]) { %>
+                    <div style="margin-top: 0.35rem;">
+                      <img src="<%= q.optionImages[optIdx] %>" alt="تصویر گزینه" style="max-width: 220px; max-height: 150px; border-radius: 6px;" />
+                    </div>
+                  <% } %>
+                </li>
+              <% }) %>
+            </ul>
+          <% } %>
+
+          <% if (q.explanation) { %>
+            <p class="question-card__explanation">توضیح: <%= q.explanation %></p>
+          <% } %>
+        </article>
+      <% }) %>
+    </div>
+  <% } %>
+</section>
+
+<%- include('../partials/foot') %>

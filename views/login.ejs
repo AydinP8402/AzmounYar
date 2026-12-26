@@ -1,25 +1,50 @@
-<%- include('partials/head') %>
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#7c5cff" />
+  <title>ورود · آزمون‌یار</title>
+  <link rel="icon" type="image/png" href="/images/logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body class="auth-body">
+  <main class="auth-screen">
+    <section class="auth-card" aria-label="ورود به سامانه آزمون‌یار">
+      <div class="auth-card__logo-wrap">
+        <img
+          src="/images/logo.png"
+          alt="لوگو آزمون‌یار"
+          class="auth-card__logo-img"
+          width="76"
+          height="76"
+        />
+      </div>
+      <h1>آزمون‌یار</h1>
+      <p class="auth-card__subtitle">
+        سامانه هوشمند تولید و برگزاری آزمون از روی منابع آموزشی
+      </p>
 
-<div class="auth-screen">
-  <form class="auth-card" method="POST" action="/login">
-    <div class="auth-card__logo">◆</div>
-    <h1>آزمون‌یار</h1>
-    <p class="auth-card__subtitle">سامانه هوشمند تولید و برگزاری آزمون از روی منابع آموزشی</p>
+      <% if (typeof flash !== "undefined" && flash) { %>
+        <div class="alert alert--<%= flash.type %>"><%= flash.text %></div>
+      <% } %>
+      <% if (typeof error !== "undefined" && error) { %>
+        <div class="alert alert--error"><%= error %></div>
+      <% } %>
 
-    <% if (error) { %>
-      <div class="alert alert--error"><%= error %></div>
-    <% } %>
-
-    <label>
-      نام کاربری
-      <input type="text" name="username" required autofocus />
-    </label>
-    <label>
-      رمز عبور
-      <input type="password" name="password" required />
-    </label>
-    <button type="submit" class="btn btn--primary btn--block">ورود</button>
-  </form>
-</div>
-
-<%- include('partials/foot') %>
+      <form action="/login" method="POST" autocomplete="on">
+        <label>
+          نام کاربری
+          <input type="text" name="username" required autofocus />
+        </label>
+        <label>
+          رمز عبور
+          <input type="password" name="password" required />
+        </label>
+        <button type="submit" class="btn btn--primary btn--block">ورود</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

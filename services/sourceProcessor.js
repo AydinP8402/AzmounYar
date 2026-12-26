@@ -1,23 +1,75 @@
-// پردازش یه منبع آپلودشده: متن رو درمیاره، تمیز می‌کنه و صفحه‌به‌صفحه
-// توی دیتابیس می‌ریزه. وضعیت منبع (processing / ready / needs_ocr / failed)
-// هم همین‌جا تعیین میشه. در فاز ۳ قابلیت تکه‌بندی (Chunking) برای ارسال
-// بهینه به هوش مصنوعی هم اضافه شده است.
 const fs = require("fs/promises");
+const fsSync = require("fs");
+const os = require("os");
 const path = require("path");
+const { execFile } = require("child_process");
+const { promisify } = require("util");
 const pool = require("../db/pool");
 const config = require("../config");
-// عمداً کل ماژول رو نگه می‌داریم (نه destructure) تا توی تست‌ها بشه عوضش کرد
 const pdfExtractor = require("./pdfExtractor");
+const aiClient = require("./aiClient");
 const { cleanText, decodeTextFile, splitPlainTextIntoPages, looksScanned } = require("../utils/textCleaner");
 
-// صفحه‌ها رو دسته‌دسته insert می‌کنیم. MySQL (مخصوصاً XAMPP) سقف حجم هر
-// کوئری داره (max_allowed_packet) و یه کتاب ۵۰۰ صفحه‌ای رو با یه کوئری نمیشه ریخت.
+const execFileAsync = promisify(execFile);
+
 const PAGE_INSERT_BATCH = 50;
 const CHUNK_INSERT_BATCH = 50;
 const DEFAULT_MAX_CHUNK_CHARS = 1800;
+const MIN_PAGE_TEXT_CHARS = 25;
+
+function getTesseractBin() {
+  const configured = String(process.env.OCR_API_URL || "").trim();
+  if (configured && configured.toLowerCase() !== "tesseract") {
+    return configured;
+  }
+  const defaultWinPath = "C:\\Program Files\\Tesseract-OCR\\tesseract.exe";
+  if (process.platform === "win32" && fsSync.existsSync(defaultWinPath)) {
+    return defaultWinPath;
+  }
+  return "tesseract";
+}
+
+function getPdftoppmBin() {
+  const configured = String(process.env.PDFTOPPM_PATH || "").trim();
+  return configured || "pdftoppm";
+}
+
+async function runNativeTesseractOnFile(filePath) {
+  const binPath = getTesseractBin();
+  const lang = String(process.env.OCR_LANG || "fas+eng").trim() || "fas+eng";
+  const timeoutMs = Number(process.env.OCR_TIMEOUT_MS) || 90000;
+
+  const { stdout } = await execFileAsync(binPath, [filePath, "stdout", "-l", lang], {
+    timeout: timeoutMs,
+    maxBuffer: 20 * 1024 * 1024,
+    encoding: "utf8",
+  });
+
+  return cleanText(String(stdout || ""));
+}
+
+async function renderPdfPagesWithPdftoppm(pdfPath, outDir, maxPages = 30) {
+  const pdftoppmBin = getPdftoppmBin();
+  const prefix = path.join(outDir, "page");
+  const args = ["-png", "-r", "150"];
+  if (Number.isInteger(maxPages) && maxPages > 0) {
+    args.push("-l", String(maxPages));
+  }
+  args.push(pdfPath, prefix);
+
+  await execFileAsync(pdftoppmBin, args, {
+    timeout: 120000,
+    maxBuffer: 15 * 1024 * 1024,
+  });
+
+  return fsSync
+    .readdirSync(outDir)
+    .filter((f) => f.toLowerCase().endsWith(".png"))
+    .sort()
+    .map((f) => path.join(outDir, f));
+}
 
 async function loadRawPages(source) {
-  // basename برای اینکه حتی اگه یه روز اسم فایل دستکاری شد، از پوشه آپلود بیرون نزنیم
   const filePath = path.join(config.uploadDir, path.basename(source.stored_filename));
 
   if (source.file_type === "pdf") {
@@ -27,7 +79,6 @@ async function loadRawPages(source) {
   return splitPlainTextIntoPages(cleanText(decodeTextFile(buffer)));
 }
 
-// خطاهای فنی رو به پیام قابل‌فهم برای استاد تبدیل می‌کنه
 function friendlyError(err) {
   if (err && err.name === "PasswordException") return "فایل PDF رمزگذاری شده و قابل پردازش نیست.";
   if (err && err.name === "InvalidPDFException") return "فایل PDF معتبر نیست یا خراب است.";
@@ -42,9 +93,7 @@ async function markFailed(sourceId, message) {
   );
 }
 
-// ذخیره صفحه‌ها و به‌روزرسانی منبع داخل یه تراکنش: یا همه‌چی ثبت میشه یا هیچی.
-// (DELETE اول برای حالت «پردازش مجدد» هست که صفحه‌های قبلی نمونه)
-async function savePages(sourceId, pages, status, charCount) {
+async function savePages(sourceId, pages, status, charCount, errorMessage = null) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -59,9 +108,9 @@ async function savePages(sourceId, pages, status, charCount) {
 
     await conn.query(
       `UPDATE sources
-          SET status = ?, page_count = ?, char_count = ?, error_message = NULL, processed_at = NOW()
+          SET status = ?, page_count = ?, char_count = ?, error_message = ?, processed_at = NOW()
         WHERE id = ?`,
-      [status, pages.length, charCount, sourceId]
+      [status, pages.length, charCount, errorMessage, sourceId]
     );
     await conn.commit();
   } catch (err) {
@@ -72,7 +121,6 @@ async function savePages(sourceId, pages, status, charCount) {
   }
 }
 
-// برش متن طولانی در مرز مناسب (خط جدید یا فاصله) تا جمله‌ها نصفه نشوند
 function splitBlockBySize(text, maxChars) {
   const parts = [];
   let remaining = text.trim();
@@ -94,7 +142,6 @@ function splitBlockBySize(text, maxChars) {
   return parts;
 }
 
-// تبدیل صفحه‌های استخراج‌شده به قطعات استاندارد با حفظ بازه شماره صفحه
 function buildChunksFromPages(pages, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
   const chunks = [];
   let currentText = "";
@@ -143,7 +190,6 @@ function buildChunksFromPages(pages, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
   return chunks;
 }
 
-// ساخت و ذخیره قطعات یک منبع در جدول source_chunks
 async function ensureSourceChunks(sourceId, maxChars = DEFAULT_MAX_CHUNK_CHARS) {
   const [existing] = await pool.query(
     `SELECT id, chunk_index, page_start, page_end, char_count, content
@@ -203,11 +249,165 @@ async function ensureSourceChunks(sourceId, maxChars = DEFAULT_MAX_CHUNK_CHARS) 
   return saved;
 }
 
+async function tryTesseractBuffer(imageBuffer) {
+  try {
+    const tesseract = require("tesseract.js");
+    const lang = (process.env.OCR_LANG || "fas+eng").trim();
+    const { data } = await tesseract.recognize(imageBuffer, lang);
+    return data && typeof data.text === "string" ? data.text : "";
+  } catch (err) {
+    return null;
+  }
+}
+
+async function extractTextFromImageBuffer(imageBuffer, mimeType = "image/png") {
+  const provider = String(process.env.OCR_PROVIDER || "tesseract").trim().toLowerCase();
+
+  if (provider === "tesseract" || provider === "local") {
+    const tempDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "azmoonyar-img-"));
+    const ext = mimeType.includes("jpeg") || mimeType.includes("jpg") ? ".jpg" : ".png";
+    const tempImgPath = path.join(tempDir, `page${ext}`);
+    try {
+      fsSync.writeFileSync(tempImgPath, imageBuffer);
+      const nativeText = await runNativeTesseractOnFile(tempImgPath);
+      if (nativeText) return nativeText;
+    } catch (err) {
+      console.warn("هشدار OCR محلی با tesseract.exe:", err.message);
+    } finally {
+      try {
+        fsSync.rmSync(tempDir, { recursive: true, force: true });
+      } catch (_) {}
+    }
+  }
+
+  const providers = aiClient.loadProviders();
+  const hasVisionConfig = providers.some((p) => Boolean(p.visionModel || p.chatModel));
+
+  if (hasVisionConfig) {
+    try {
+      const aiRes = await aiClient.recognizeTextFromImage(imageBuffer, mimeType);
+      const cleanedAiText = cleanText(aiRes.text);
+      if (cleanedAiText) return cleanedAiText;
+    } catch (err) {
+      console.warn("هشدار AI Vision در OCR:", err.message);
+    }
+  }
+
+  const tessText = await tryTesseractBuffer(imageBuffer);
+  if (tessText !== null) {
+    return cleanText(tessText);
+  }
+
+  throw new Error(
+    "موتور OCR محلی یا سرویس Vision پاسخی نداد. نصب Tesseract و Poppler را بررسی کنید."
+  );
+}
+
+// اجرای OCR روی صفحه‌های بدون متن یا کم‌متن یک منبع PDF
+async function runOcrOnSource(sourceId) {
+  const [rows] = await pool.query(
+    "SELECT id, stored_filename, file_type, page_count FROM sources WHERE id = ?",
+    [sourceId]
+  );
+  const source = rows[0];
+  if (!source) throw new Error("منبع پیدا نشد.");
+
+  const filePath = path.join(config.uploadDir, path.basename(source.stored_filename));
+  const [existingPages] = await pool.query(
+    "SELECT page_number, content FROM source_pages WHERE source_id = ? ORDER BY page_number ASC",
+    [sourceId]
+  );
+
+  if (source.file_type !== "pdf" && existingPages.length > 0) {
+    const cleanedPages = existingPages.map((p) => cleanText(p.content || ""));
+    const charCount = cleanedPages.reduce((sum, p) => sum + p.replace(/\s/g, "").length, 0);
+    await savePages(sourceId, cleanedPages, "ready", charCount);
+    return { pageCount: cleanedPages.length, charCount };
+  }
+
+  const rawFallbackPages =
+    existingPages.length > 0
+      ? existingPages.map((p) => cleanText(p.content || ""))
+      : (await loadRawPages(source)).map(cleanText);
+
+  const maxPages = Number(process.env.OCR_MAX_PDF_PAGES) || 30;
+  let renderedImages = [];
+  const tempDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "azmoonyar-pdf-"));
+  let pdftoppmError = null;
+
+  try {
+    try {
+      const imgPaths = await renderPdfPagesWithPdftoppm(filePath, tempDir, maxPages);
+      renderedImages = imgPaths.map((p) => fsSync.readFileSync(p));
+    } catch (err) {
+      pdftoppmError = err.message;
+      try {
+        const pdfToImg = require("pdf-to-img");
+        const doc = await pdfToImg.pdf(filePath, { scale: 1.5 });
+        let count = 0;
+        for await (const pageImg of doc) {
+          renderedImages.push(pageImg);
+          count += 1;
+          if (count >= maxPages) break;
+        }
+        pdftoppmError = null;
+      } catch (_) {}
+    }
+
+    const totalPages = Math.max(renderedImages.length, rawFallbackPages.length, 1);
+    const finalPages = [];
+    let lastOcrError = null;
+
+    for (let i = 0; i < totalPages; i++) {
+      const existingText = rawFallbackPages[i] || "";
+      if (existingText.replace(/\s/g, "").length >= MIN_PAGE_TEXT_CHARS) {
+        finalPages.push(existingText);
+        continue;
+      }
+
+      if (renderedImages[i]) {
+        try {
+          const ocrText = await extractTextFromImageBuffer(renderedImages[i], "image/png");
+          finalPages.push(ocrText || existingText);
+        } catch (pageErr) {
+          lastOcrError = pageErr.message;
+          finalPages.push(existingText);
+        }
+      } else {
+        finalPages.push(existingText);
+      }
+    }
+
+    const charCount = finalPages.reduce((sum, p) => sum + p.replace(/\s/g, "").length, 0);
+    if (charCount === 0) {
+      const errMsg =
+        pdftoppmError ||
+        lastOcrError ||
+        "متنی با OCR استخراج نشد؛ کیفیت صفحات اسکن‌شده یا مسیر Tesseract/Poppler را بررسی کنید.";
+      await savePages(sourceId, finalPages, "needs_ocr", 0, errMsg);
+      return { pageCount: finalPages.length, charCount: 0, stillNeedsOcr: true };
+    }
+
+    const partialNotice =
+      rawFallbackPages.length > maxPages
+        ? `تا صفحه ${maxPages} از ${rawFallbackPages.length} صفحه با OCR پردازش شد (برای تغییر سقف، OCR_MAX_PDF_PAGES را در .env تنظیم کنید).`
+        : null;
+
+    await savePages(sourceId, finalPages, "ready", charCount, partialNotice);
+    await pool.query("DELETE FROM source_chunks WHERE source_id = ?", [sourceId]);
+    return { pageCount: finalPages.length, charCount, stillNeedsOcr: false };
+  } finally {
+    try {
+      fsSync.rmSync(tempDir, { recursive: true, force: true });
+    } catch (_) {}
+  }
+}
+
 async function processSource(sourceId) {
   try {
     const [rows] = await pool.query("SELECT id, stored_filename, file_type FROM sources WHERE id = ?", [sourceId]);
     const source = rows[0];
-    if (!source) return; // بین صف شدن و پردازش، استاد حذفش کرده
+    if (!source) return;
 
     const pages = (await loadRawPages(source)).map(cleanText);
 
@@ -217,9 +417,37 @@ async function processSource(sourceId) {
     }
 
     const charCount = pages.reduce((sum, p) => sum + p.replace(/\s/g, "").length, 0);
-    const status = looksScanned(charCount, pages.length) ? "needs_ocr" : "ready";
+    const hasSparsePages = pages.some((p) => p.replace(/\s/g, "").length < MIN_PAGE_TEXT_CHARS);
+    let status = looksScanned(charCount, pages.length) ? "needs_ocr" : "ready";
+    let finalPages = pages;
+    let finalCharCount = charCount;
+    let noticeMessage = null;
 
-    await savePages(sourceId, pages, status, charCount);
+    // اگر PDF اسکن‌شده باشد یا صفحه‌های بدون متن/عکس‌دار داشته باشد، OCR محلی را روی صفحات کم‌متن اجرا می‌کنیم
+    if (source.file_type === "pdf" && (status === "needs_ocr" || hasSparsePages)) {
+      try {
+        await savePages(sourceId, pages, status, charCount, null);
+        const ocrRes = await runOcrOnSource(sourceId);
+        if (ocrRes && !ocrRes.stillNeedsOcr && ocrRes.charCount > 0) {
+          const [updatedPages] = await pool.query(
+            "SELECT content FROM source_pages WHERE source_id = ? ORDER BY page_number ASC",
+            [sourceId]
+          );
+          finalPages = updatedPages.map((p) => cleanText(p.content || ""));
+          finalCharCount = ocrRes.charCount;
+          status = "ready";
+          noticeMessage =
+            pages.length > (Number(process.env.OCR_MAX_PDF_PAGES) || 30)
+              ? `تا صفحه ${Number(process.env.OCR_MAX_PDF_PAGES) || 30} از ${pages.length} صفحه با OCR محلی خوانده شد.`
+              : null;
+        }
+      } catch (ocrErr) {
+        noticeMessage = "در اجرای خودکار OCR خطایی رخ داد؛ می‌توانید دکمه پردازش مجدد را بزنید.";
+      }
+    }
+
+    await savePages(sourceId, finalPages, status, finalCharCount, noticeMessage);
+    await pool.query("DELETE FROM source_chunks WHERE source_id = ?", [sourceId]);
   } catch (err) {
     console.error(`پردازش منبع ${sourceId} ناموفق بود:`, err);
     try {
@@ -230,17 +458,12 @@ async function processSource(sourceId) {
   }
 }
 
-// صف ساده: منبع‌ها یکی‌یکی پردازش میشن. اگه استاد چند فایل بزرگ پشت‌سرهم
-// آپلود کنه، چندتا PDF همزمان حافظه رو پر نمی‌کنن.
 let queueTail = Promise.resolve();
 function enqueueProcessing(sourceId) {
   queueTail = queueTail.then(() => processSource(sourceId));
   return queueTail;
 }
 
-// اگه سرور وسط پردازش خاموش شده باشه، اون منبع‌ها برای همیشه «در حال
-// پردازش» می‌مونن. موقع بالا اومدن سرور، اینا رو ناموفق علامت می‌زنیم تا
-// استاد بتونه دوباره امتحانشون کنه.
 async function resetStuckSources() {
   await pool.query(
     "UPDATE sources SET status = 'failed', error_message = ? WHERE status = 'processing'",
@@ -254,4 +477,6 @@ module.exports = {
   resetStuckSources,
   buildChunksFromPages,
   ensureSourceChunks,
+  runOcrOnSource,
+  extractTextFromImageBuffer,
 };

@@ -12,6 +12,11 @@
         <button type="submit" class="btn btn--primary">تولید سؤال با AI</button>
       </form>
     <% } %>
+    <% if (source.status === "needs_ocr") { %>
+      <form method="POST" action="/teacher/sources/<%= source.id %>/ocr">
+        <button type="submit" class="btn btn--primary">اجرای OCR</button>
+      </form>
+    <% } %>
     <% if (source.status !== "processing") { %>
       <form method="POST" action="/teacher/sources/<%= source.id %>/reprocess">
         <button type="submit" class="btn btn--ghost">پردازش مجدد</button>
@@ -49,7 +54,7 @@
 
   <% if (source.status === "needs_ocr") { %>
     <div class="alert alert--warning">
-      این فایل احتمالاً اسکن‌شده است و تقریباً متنی از آن استخراج نشد. تشخیص متن از روی تصویر (OCR) در مرحله بعدی پروژه اضافه می‌شود.
+      این فایل احتمالاً اسکن‌شده است و متن کافی از آن استخراج نشد. می‌توانید دکمه «اجرای OCR» را بزنید تا در صورت تنظیم سرویس/موتور OCR، متن صفحات استخراج شود.
     </div>
   <% } %>
 

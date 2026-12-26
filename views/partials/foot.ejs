@@ -1,3 +1,93 @@
-  </main>
+</main>
+
+  <script>
+    (function () {
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("/service-worker.js").catch(function () {});
+        });
+      }
+
+      var drawer = document.getElementById("roleDrawer");
+      var btn = document.getElementById("hamburgerBtn");
+      var closeBtn = document.getElementById("closeDrawerBtn");
+      var backdrop = document.getElementById("drawerBackdrop");
+      var navList = document.getElementById("roleNavList");
+      if (!drawer || !btn || !navList) return;
+
+      var menus = {
+        admin: [
+          { label: "داشبورد و آمار", href: "/admin" },
+          { label: "تعریف و مدیریت درس‌ها", href: "/admin#courses" },
+          { label: "انتساب استاد و دانشجو", href: "/admin#assignments" },
+          { label: "مدیریت کاربران", href: "/admin#users" }
+        ],
+        teacher: [
+          { label: "داشبورد و آمار", href: "/teacher" },
+          { label: "منابع آموزشی و OCR", href: "/teacher/sources" },
+          { label: "افزودن دستی سؤال", href: "/teacher#manual-question" },
+          { label: "ساخت آزمون جدید", href: "/teacher#create-exam" },
+          { label: "بانک سؤالات", href: "/teacher#question-bank" }
+        ],
+        student: [
+          { label: "داشبورد دانشجو", href: "/student" },
+          { label: "آزمون‌های در دسترس", href: "/student#exams" },
+          { label: "کارنامه‌ها و نقاط ضعف", href: "/student#results" }
+        ]
+      };
+
+      var role = drawer.getAttribute("data-role");
+      var items = menus[role] || [];
+      var currentPath = window.location.pathname;
+      var currentHash = window.location.hash;
+
+      function setOpen(open) {
+        drawer.classList.toggle("is-open", open);
+        if (backdrop) backdrop.hidden = !open;
+        btn.setAttribute("aria-expanded", String(open));
+        drawer.setAttribute("aria-hidden", String(!open));
+        document.body.style.overflow = open ? "hidden" : "";
+      }
+
+      function markActive(linkEl, href) {
+        var url = new URL(href, window.location.origin);
+        var isExact = url.pathname === currentPath && url.hash === currentHash;
+        var isDefault = url.pathname === currentPath && !url.hash && !currentHash;
+        linkEl.classList.toggle("is-active", isExact || isDefault);
+      }
+
+      items.forEach(function (item) {
+        var a = document.createElement("a");
+        a.href = item.href;
+        a.textContent = item.label;
+        markActive(a, item.href);
+
+        a.addEventListener("click", function (e) {
+          var url = new URL(item.href, window.location.origin);
+          if (url.pathname === window.location.pathname && url.hash) {
+            var target = document.querySelector(url.hash);
+            if (target) {
+              e.preventDefault();
+              target.scrollIntoView({ behavior: "smooth", block: "start" });
+              history.replaceState(null, "", url.hash);
+              currentHash = url.hash;
+              Array.prototype.forEach.call(navList.querySelectorAll("a"), function (el) {
+                markActive(el, el.getAttribute("href"));
+              });
+            }
+          }
+          setOpen(false);
+        });
+        navList.appendChild(a);
+      });
+
+      btn.addEventListener("click", function () { setOpen(true); });
+      if (closeBtn) closeBtn.addEventListener("click", function () { setOpen(false); });
+      if (backdrop) backdrop.addEventListener("click", function () { setOpen(false); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") setOpen(false);
+      });
+    })();
+  </script>
 </body>
 </html>

@@ -1,24 +1,217 @@
 <%- include('../partials/head') %>
 
-<h1 class="page-title">داشبورد ادمین</h1>
-<p class="page-subtitle">خوش اومدی، <%= currentUser.fullName || currentUser.username %>.</p>
-
-<div class="stat-grid">
-  <div class="stat-card">
-    <div class="stat-card__value"><%= counts.admin %></div>
-    <div class="stat-card__label">ادمین</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-card__value"><%= counts.teacher %></div>
-    <div class="stat-card__label">استاد</div>
-  </div>
-  <div class="stat-card">
-    <div class="stat-card__value"><%= counts.student %></div>
-    <div class="stat-card__label">دانشجو</div>
+<div class="page-header">
+  <div>
+    <h1 class="page-title">داشبورد ادمین</h1>
+    <p class="page-subtitle">مدیریت کاربران، تعریف درس‌ها و انتساب مستقل استاد و دانشجو</p>
   </div>
 </div>
 
-<section class="panel">
+<div class="stat-grid">
+  <div class="stat-card">
+    <div class="stat-card__value"><%= typeof faNum === "function" ? faNum(counts.admin) : counts.admin %></div>
+    <div class="stat-card__label">ادمین</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= typeof faNum === "function" ? faNum(counts.teacher) : counts.teacher %></div>
+    <div class="stat-card__label">استاد</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= typeof faNum === "function" ? faNum(counts.student) : counts.student %></div>
+    <div class="stat-card__label">دانشجو</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-card__value"><%= typeof faNum === "function" ? faNum(counts.courses) : counts.courses %></div>
+    <div class="stat-card__label">درس فعال</div>
+  </div>
+</div>
+
+<section class="panel" id="courses">
+  <div class="panel__header">
+    <h2>تعریف درس جدید</h2>
+  </div>
+  <form method="POST" action="/admin/courses">
+    <label>
+      عنوان درس
+      <input type="text" name="course_title" required placeholder="مثلاً: ریاضیات گسسته یا شبکه‌های کامپیوتری" />
+    </label>
+    <label>
+      کد درس (اختیاری)
+      <input type="text" name="course_code" placeholder="مثلاً: MATH-201" />
+    </label>
+    <label>
+      توضیحات درس (اختیاری)
+      <input type="text" name="course_description" placeholder="مثلاً: نیم‌سال اول - گروه آزمون صبح" />
+    </label>
+    <div class="form-actions">
+      <button type="submit" class="btn btn--primary">ثبت درس</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel" id="assignments">
+  <div class="panel__header">
+    <h2>انتساب استاد و دانشجو به درس‌ها</h2>
+  </div>
+
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px;">
+    <form method="POST" action="/admin/courses/assign-teacher" style="border: 1px solid var(--border); border-radius: 10px; padding: 16px;">
+      <h3 style="margin: 0 0 12px; font-size: 0.98rem;">انتساب استاد به درس</h3>
+      <label>
+        انتخاب درس
+        <select name="course_id" required>
+          <option value="">— انتخاب کنید —</option>
+          <% (courses || []).forEach(function (c) { %>
+            <option value="<%= c.id %>"><%= c.title %><% if (c.code) { %> (<%= c.code %>)<% } %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>
+        انتخاب استاد
+        <select name="teacher_id" required>
+          <option value="">— انتخاب کنید —</option>
+          <% (teachers || []).forEach(function (t) { %>
+            <option value="<%= t.id %>"><%= t.full_name %> (<%= t.username %>)</option>
+          <% }) %>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn--primary btn--sm">ثبت انتساب استاد</button>
+      </div>
+    </form>
+
+    <form method="POST" action="/admin/courses/enroll-student" style="border: 1px solid var(--border); border-radius: 10px; padding: 16px;">
+      <h3 style="margin: 0 0 12px; font-size: 0.98rem;">ثبت‌نام دانشجو در درس</h3>
+      <label>
+        انتخاب درس
+        <select name="course_id" required>
+          <option value="">— انتخاب کنید —</option>
+          <% (courses || []).forEach(function (c) { %>
+            <option value="<%= c.id %>"><%= c.title %><% if (c.code) { %> (<%= c.code %>)<% } %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>
+        انتخاب دانشجو
+        <select name="student_id" required>
+          <option value="">— انتخاب کنید —</option>
+          <% (students || []).forEach(function (s) { %>
+            <option value="<%= s.id %>"><%= s.full_name %> (<%= s.username %>)</option>
+          <% }) %>
+        </select>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn btn--primary btn--sm">ثبت‌نام دانشجو</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<section class="panel panel--table">
+  <div class="panel__header" style="padding: 8px 6px 12px;">
+    <h2>لیست درس‌ها (<%= typeof faNum === "function" ? faNum((courses || []).length) : (courses || []).length %>)</h2>
+  </div>
+  <% if (!courses || courses.length === 0) { %>
+    <p class="empty-state">هنوز درسی تعریف نشده است.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>عنوان درس</th>
+          <th>کد</th>
+          <th>تعداد استاد</th>
+          <th>تعداد دانشجو</th>
+          <th>عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% courses.forEach(function (c) { %>
+          <tr>
+            <td><strong><%= c.title %></strong><% if (c.description) { %><div class="field-hint" style="margin: 2px 0 0;"><%= c.description %></div><% } %></td>
+            <td class="ltr-text"><%= c.code || "—" %></td>
+            <td><%= typeof faNum === "function" ? faNum(c.teacher_count) : c.teacher_count %></td>
+            <td><%= typeof faNum === "function" ? faNum(c.student_count) : c.student_count %></td>
+            <td class="table-actions">
+              <form method="POST" action="/admin/courses/<%= c.id %>/delete" onsubmit="return confirm('این درس حذف شود؟');">
+                <button type="submit" class="btn btn--danger btn--sm">حذف</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<section class="panel panel--table">
+  <div class="panel__header" style="padding: 8px 6px 12px;">
+    <h2>استادان منتصب به درس‌ها</h2>
+  </div>
+  <% if (!teacherAssignments || teacherAssignments.length === 0) { %>
+    <p class="empty-state">هنوز استادی به درس منتصب نشده است.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>درس</th>
+          <th>استاد</th>
+          <th>نام کاربری</th>
+          <th>عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% teacherAssignments.forEach(function (a) { %>
+          <tr>
+            <td><%= a.course_title %></td>
+            <td><%= a.teacher_name %></td>
+            <td class="ltr-text"><%= a.teacher_username %></td>
+            <td class="table-actions">
+              <form method="POST" action="/admin/courses/assignments/teacher/<%= a.id %>/remove">
+                <button type="submit" class="btn btn--danger btn--sm">لغو انتساب</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<section class="panel panel--table">
+  <div class="panel__header" style="padding: 8px 6px 12px;">
+    <h2>دانشجویان ثبت‌نام‌شده در درس‌ها</h2>
+  </div>
+  <% if (!studentEnrollments || studentEnrollments.length === 0) { %>
+    <p class="empty-state">هنوز دانشجویی در درس ثبت‌نام نشده است.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>درس</th>
+          <th>دانشجو</th>
+          <th>نام کاربری</th>
+          <th>عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% studentEnrollments.forEach(function (e) { %>
+          <tr>
+            <td><%= e.course_title %></td>
+            <td><%= e.student_name %></td>
+            <td class="ltr-text"><%= e.student_username %></td>
+            <td class="table-actions">
+              <form method="POST" action="/admin/courses/enrollments/student/<%= e.id %>/remove">
+                <button type="submit" class="btn btn--danger btn--sm">حذف از درس</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
+</section>
+
+<section class="panel" id="users">
   <div class="panel__header">
     <h2>ساخت کاربر جدید</h2>
   </div>
@@ -27,56 +220,83 @@
     <div class="alert alert--error"><%= formError %></div>
   <% } %>
 
-  <form method="POST" action="/admin/users" class="form-grid">
-    <div class="form-field">
-      <label for="username">نام کاربری</label>
-      <input
-        id="username"
-        name="username"
-        type="text"
-        required
-        value="<%= (formData && formData.username) || '' %>"
-        placeholder="مثلاً: teacher_ali یا st_1405"
-      />
-    </div>
+  <form class="form-card" method="POST" action="/admin/users" style="max-width: 100%; box-shadow: none; border: none; padding: 0; background: transparent;">
+    <label>
+      نام کاربری
+      <input type="text" name="username" required
+             placeholder="مثلاً: st_1405 یا teacher_ali"
+             value="<%= (formData && formData.username) || '' %>" />
+    </label>
 
-    <div class="form-field">
-      <label for="password">رمز عبور (حداقل ۶ کاراکتر)</label>
-      <input
-        id="password"
-        name="password"
-        type="password"
-        required
-        minlength="6"
-        placeholder="رمز عبور کاربر"
-      />
-    </div>
+    <label>
+      رمز عبور (حداقل ۶ کاراکتر)
+      <input type="password" name="password" minlength="6" required />
+    </label>
 
-    <div class="form-field">
-      <label for="role">نقش کاربر</label>
-      <% const selectedRole = (formData && formData.role) || 'student'; %>
-      <select id="role" name="role" required>
-        <option value="student" <%= selectedRole === 'student' ? 'selected' : '' %>>دانشجو (student)</option>
-        <option value="teacher" <%= selectedRole === 'teacher' ? 'selected' : '' %>>استاد (teacher)</option>
-        <option value="admin" <%= selectedRole === 'admin' ? 'selected' : '' %>>ادمین (admin)</option>
+    <label>
+      نقش کاربر
+      <select name="role" required>
+        <option value="student" <%= (!formData || formData.role === "student") ? "selected" : "" %>>دانشجو (student)</option>
+        <option value="teacher" <%= (formData && formData.role === "teacher") ? "selected" : "" %>>استاد (teacher)</option>
+        <option value="admin" <%= (formData && formData.role === "admin") ? "selected" : "" %>>ادمین (admin)</option>
       </select>
-    </div>
+    </label>
 
-    <div class="form-field">
-      <label for="full_name">نام کامل (اختیاری)</label>
-      <input
-        id="full_name"
-        name="full_name"
-        type="text"
-        value="<%= (formData && formData.full_name) || '' %>"
-        placeholder="مثلاً: علی رضایی"
-      />
-    </div>
+    <label>
+      نام کامل (اختیاری)
+      <input type="text" name="full_name"
+             placeholder="مثلاً: علی رضایی"
+             value="<%= (formData && formData.full_name) || '' %>" />
+    </label>
 
     <div class="form-actions">
       <button type="submit" class="btn btn--primary">ایجاد کاربر</button>
     </div>
   </form>
+</section>
+
+<section class="panel panel--table"  id="users">
+  <div class="panel__header" style="padding: 8px 6px 12px;">
+    <h2>لیست کاربران (<%= typeof faNum === "function" ? faNum(users.length) : users.length %>)</h2>
+  </div>
+
+  <% if (!users || users.length === 0) { %>
+    <p class="empty-state">هیچ کاربری ثبت نشده است.</p>
+  <% } else { %>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>نام کاربری</th>
+          <th>نام کامل</th>
+          <th>نقش</th>
+          <th>تاریخ ایجاد</th>
+          <th>عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% users.forEach(function (u) { %>
+          <tr>
+            <td class="ltr-text"><%= u.username %></td>
+            <td><%= u.full_name || "—" %></td>
+            <td>
+              <span class="role-badge role-badge--<%= u.role %>"><%= u.role %></span>
+            </td>
+            <td><%= typeof formatDateTime === "function" ? formatDateTime(u.created_at) : u.created_at %></td>
+            <td class="table-actions">
+              <% if (Number(currentUserId) === Number(u.id)) { %>
+                <span class="field-hint" style="margin: 0;">حساب فعال</span>
+              <% } else { %>
+                <form method="POST" action="/admin/users/<%= u.id %>/delete"
+                      onsubmit="return confirm('کاربر «<%= u.username %>» حذف شود؟');">
+                  <button type="submit" class="btn btn--danger btn--sm">حذف</button>
+                </form>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  <% } %>
 </section>
 
 <%- include('../partials/foot') %>
